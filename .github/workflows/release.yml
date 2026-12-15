@@ -1,0 +1,46 @@
+name: Release
+
+# release-please keeps a release PR open from the Conventional Commit subjects on
+# `main`. Merging it tags `v<version>`, creates the GitHub release and dispatches
+# `npm-publish.yml`, which stays the only workflow that publishes, so the npm
+# trusted publisher and the `npm-publish` environment are configured once.
+on:
+    push:
+        branches:
+            - main
+
+permissions: {}
+
+concurrency:
+    group: release
+    cancel-in-progress: false
+
+jobs:
+    release-please:
+        if: ${{ github.repository == 'nguyennhutien/nuot' }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        permissions:
+            contents: write
+            pull-requests: write
+            # `gh workflow run` below. A run started with GITHUB_TOKEN starts no
+            # other workflow from its events; a dispatch is the exception.
+            actions: write
+        steps:
+            - uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5
+              id: release
+              with:
+                  config-file: release-please-config.json
+                  manifest-file: .release-please-manifest.json
+                  token: ${{ secrets.GITHUB_TOKEN }}
+            # A dry run until the repository variable NPM_TRUSTED_PUBLISHING is
+            # `true`: npm takes a trusted publisher only for a package that
+            # exists, so the first version is published by hand (CONTRIBUTING.md).
+            - name: Dispatch npm publish
+              if: ${{ steps.release.outputs.release_created == 'true' }}
+              env:
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  GH_REPO: ${{ github.repository }}
+                  VERSION: ${{ steps.release.outputs.version }}
+                  DRY_RUN: ${{ vars.NPM_TRUSTED_PUBLISHING != 'true' }}
+              run: gh workflow run npm-publish.yml --ref main -f version="$VERSION" -f dry_run="$DRY_RUN"

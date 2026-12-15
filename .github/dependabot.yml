@@ -1,0 +1,27 @@
+version: 2
+updates:
+    - package-ecosystem: npm
+      directory: "/"
+      schedule:
+          interval: weekly
+      cooldown:
+          default-days: 7
+      ignore:
+          - dependency-name: "*"
+            update-types: [version-update:semver-major]
+      groups:
+          development:
+              dependency-type: development
+              update-types: [minor, patch]
+          production:
+              dependency-type: production
+              update-types: [minor, patch]
+    - package-ecosystem: github-actions
+      directory: "/"
+      schedule:
+          interval: weekly
+      # CodeQL fails when `init` and `analyze` run different versions, and
+      # Dependabot opens one pull request per action unless they share a group.
+      groups:
+          actions:
+              patterns: ["*"]

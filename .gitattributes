@@ -1,0 +1,3 @@
+# Keep the language breakdown focused on source and tests.
+/eslint.config.mjs linguist-detectable=false
+/eslint.redos.config.mjs linguist-detectable=false

@@ -1,0 +1,5 @@
+[tools]
+node = "24.18.0"
+pnpm = "11.25.0"
+"cargo:cocogitto" = "7.0.0"
+vale = "3.19.0"

@@ -1,0 +1,120 @@
+name: Security
+
+on:
+    push:
+        branches: [main]
+    pull_request:
+    schedule:
+        - cron: "0 6 * * 1"
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+jobs:
+    pnpm-audit:
+        name: pnpm audit
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+              with:
+                  persist-credentials: false
+            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+              with:
+                  node-version: "24.18.0"
+            - run: pnpm run audit:security
+
+    codeql:
+        name: CodeQL
+        if: ${{ !github.event.repository.private }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        permissions:
+            contents: read
+            security-events: write
+        env:
+            CODEQL_ACTION_DIFF_INFORMED_QUERIES: "false"
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+              with:
+                  persist-credentials: false
+            - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+              with:
+                  languages: javascript-typescript
+                  queries: security-and-quality
+                  build-mode: none
+            - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+
+    dependency-review:
+        name: Dependency review
+        if: ${{ github.event_name == 'pull_request' && !github.event.repository.private }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+              with:
+                  persist-credentials: false
+            - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+              with:
+                  fail-on-severity: high
+
+    gitleaks:
+        name: Gitleaks
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
+            - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3
+              env:
+                  GITHUB_TOKEN: ${{ github.token }}
+                  GITLEAKS_ENABLE_COMMENTS: "false"
+                  GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
+
+    semgrep:
+        name: Semgrep
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+              with:
+                  python-version: "3.12"
+            - run: pip install semgrep
+            - name: Scan high-confidence security rules
+              run: semgrep scan --config p/javascript --config p/typescript --severity ERROR --error --metrics=off
+            - name: Scan additional rules
+              continue-on-error: true
+              run: semgrep scan --config p/javascript --config p/typescript --config p/owasp-top-ten --config p/secrets --metrics=off
+
+    # The one security check the `main` ruleset requires, so a job added here
+    # counts without a ruleset edit. A skipped job passes: dependency review
+    # runs on pull requests only. On a pull request `pnpm audit` is reported
+    # and does not fail this check, since an advisory for a dependency already
+    # on `main` is not that pull request's doing.
+    security-status:
+        name: Security Status
+        needs: [pnpm-audit, codeql, dependency-review, gitleaks, semgrep]
+        if: ${{ always() }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        steps:
+            - name: Check the jobs it needs
+              env:
+                  RESULTS: ${{ toJson(needs) }}
+                  EVENT: ${{ github.event_name }}
+              run: |
+                  echo "$RESULTS" | jq .
+                  if echo "$RESULTS" | jq -e --arg event "$EVENT" '
+                      to_entries[]
+                      | select(.value.result == "failure" or .value.result == "cancelled")
+                      | select((.key == "pnpm-audit" and $event == "pull_request") | not)' > /dev/null; then
+                      echo "::error::A job Security Status needs failed or was cancelled."
+                      exit 1
+                  fi

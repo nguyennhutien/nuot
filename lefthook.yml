@@ -1,0 +1,22 @@
+pre-commit:
+    parallel: true
+    commands:
+        source:
+            glob: "*.{mjs,ts,json}"
+            run: pnpm run lint:fast && pnpm run lint:source && pnpm run typecheck
+        markdown:
+            glob: "*.md"
+            run: pnpm run lint:md && pnpm run lint:prose
+        lockfile:
+            glob: "{package.json,pnpm-lock.yaml,pnpm-workspace.yaml}"
+            run: pnpm install --frozen-lockfile --lockfile-only --ignore-scripts
+
+commit-msg:
+    commands:
+        conventional:
+            run: mise exec -- cog verify --file {1}
+
+pre-push:
+    commands:
+        verify:
+            run: pnpm run verify:push

@@ -1,0 +1,16 @@
+{
+  "include": "**/*.{mjs,ts}",
+  "rules": {
+    "sonarjs/no-all-duplicated-branches": "error",
+    "sonarjs/no-collapsible-if": "error",
+    "sonarjs/no-identical-expressions": "error",
+    "sonarjs/no-redundant-boolean": "error"
+  },
+  "typed": {
+    "project": ["./tsconfig.json"],
+    "canaryFile": "src/cli.ts",
+    "rules": {
+      "nuot/array-callback-arity": "error"
+    }
+  }
+}

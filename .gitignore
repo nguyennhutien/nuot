@@ -1,0 +1,11 @@
+node_modules/
+*.tgz
+dist/
+.pnpm-store/
+coverage/
+
+# Agent docs, kept in a private repository
+/.ai/
+/AGENTS.md
+/CLAUDE.md
+/.claude/

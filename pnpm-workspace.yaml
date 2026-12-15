@@ -1,0 +1,9 @@
+overrides:
+    eslint-plugin-sonarjs>typescript: "6.0.3"
+    # Markdownlint scans Markdown without rendering math. KaTeX 0.19 is the
+    # supported patched line for the vulnerable range declared by its math parser.
+    "micromark-extension-math>katex@>=0.16.0 <0.18.2": "^0.19.0"
+
+# Native binaries come from platform-specific optional dependencies.
+allowBuilds:
+    lefthook: false

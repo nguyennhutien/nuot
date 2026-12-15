@@ -1,0 +1,66 @@
+{
+  "name": "@nuot/cli",
+  "version": "0.1.0",
+  "description": "Nice. Unless… one thing. JavaScript and TypeScript quality checks for changed code or the whole project",
+  "type": "module",
+  "bin": {
+    "nuot": "./dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": "^22.18.0 || >=24"
+  },
+  "license": "MIT",
+  "scripts": {
+    "test": "pnpm run build && node --test \"test/**/*.test.ts\"",
+    "coverage": "pnpm run build --sourceMap && node --eval \"require('node:fs').mkdirSync('coverage', { recursive: true })\" && pnpm run coverage:cli && pnpm run coverage:unit && node scripts/patch-coverage.ts --report=coverage/cli.lcov --report=coverage/unit.lcov",
+    "coverage:cli": "node --enable-source-maps --test --experimental-test-coverage --test-coverage-include=\"dist/**\" --test-coverage-include=\"src/**\" --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/cli.lcov \"test/*.test.ts\"",
+    "coverage:unit": "node --test --experimental-test-coverage --test-coverage-include=\"src/**\" --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/unit.lcov \"test/unit/*.test.ts\"",
+    "hooks:install": "lefthook install",
+    "lint:fast": "biome check",
+    "lint:source": "eslint .",
+    "lint:md": "markdownlint --ignore CHANGELOG.md \"*.md\" \".github/**/*.md\" && prettier --check \"*.md\" \".github/**/*.md\"",
+    "lint:prose": "mise exec -- vale --minAlertLevel=error *.md .github",
+    "lint:redos": "RECHECK_BACKEND=pure eslint --config eslint.redos.config.mjs src",
+    "lint": "pnpm run lint:fast && pnpm run lint:source && pnpm run lint:md && pnpm run lint:redos && pnpm run check:self",
+    "audit:security": "pnpm audit --audit-level high",
+    "verify": "pnpm run lint && pnpm run typecheck && pnpm test && pnpm pack --dry-run",
+    "verify:push": "pnpm run lint && pnpm run lint:prose && pnpm run typecheck && pnpm run coverage && pnpm pack --dry-run",
+    "build": "node --eval \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "prepack": "pnpm run build",
+    "check:self": "pnpm run build && node dist/cli.js all"
+  },
+  "dependencies": {
+    "@typescript-eslint/parser": "8.75.0",
+    "eslint": "10.16.0",
+    "jscpd": "5.4.3",
+    "typescript": "6.0.3"
+  },
+  "peerDependencies": {
+    "eslint-plugin-sonarjs": "4.2.3",
+    "eslint-plugin-unicorn": ">=74.0.0"
+  },
+  "devDependencies": {
+    "eslint-plugin-sonarjs": "4.2.3",
+    "eslint-plugin-unicorn": "80.0.0",
+    "@biomejs/biome": "2.6.10",
+    "@eslint/js": "10.0.1",
+    "eslint-plugin-redos": "4.6.2",
+    "lefthook": "2.3.2",
+    "markdownlint-cli": "0.50.1",
+    "prettier": "3.10.2",
+    "@types/node": "22.20.7"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nguyennhutien/nuot.git"
+  },
+  "packageManager": "pnpm@11.25.0",
+  "homepage": "https://github.com/nguyennhutien/nuot#readme",
+  "bugs": {
+    "url": "https://github.com/nguyennhutien/nuot/issues"
+  }
+}

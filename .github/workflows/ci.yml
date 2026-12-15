@@ -1,0 +1,50 @@
+name: CI
+
+on:
+    push:
+        branches: [main]
+    pull_request:
+
+permissions:
+    contents: read
+
+jobs:
+    verify:
+        name: Verify (Node ${{ matrix.node }})
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        strategy:
+            fail-fast: false
+            matrix:
+                node: ["22.18.0", "24.18.0"]
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+              with:
+                  persist-credentials: false
+            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+              with:
+                  node-version: ${{ matrix.node }}
+                  cache: pnpm
+            - run: pnpm install --frozen-lockfile --ignore-scripts
+            - run: pnpm run verify
+
+    # The one check the `main` ruleset requires. A matrix job's check name
+    # carries its Node version, so a version bump would leave the ruleset
+    # waiting on a name that no longer runs; this name does not change.
+    ci-status:
+        name: CI Status
+        needs: [verify]
+        if: ${{ always() }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        steps:
+            - name: Check the jobs it needs
+              env:
+                  RESULTS: ${{ toJson(needs) }}
+              run: |
+                  echo "$RESULTS" | jq .
+                  if echo "$RESULTS" | jq -e 'to_entries[] | select(.value.result != "success")' > /dev/null; then
+                      echo "::error::A job CI Status needs did not succeed."
+                      exit 1
+                  fi
