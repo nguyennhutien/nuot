@@ -6,6 +6,10 @@ import path from "node:path";
 import { type TestContext, test } from "node:test";
 import { fileURLToPath, URL } from "node:url";
 
+import { patternCases, patternIds } from "../scripts/pattern-cases.ts";
+import { hostKey } from "../src/scan/native.ts";
+import targets from "../src/scan/targets.json" with { type: "json" };
+
 const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 
 function fixture(t: TestContext, settings: Record<string, unknown> = {}) {
@@ -31,9 +35,11 @@ function fixture(t: TestContext, settings: Record<string, unknown> = {}) {
             git("add", "--", ...files);
             git("commit", "-m", "fixture");
         },
-        run: (args: string[], cwd = root) =>
+        run: (args: string[], cwd = root, engine = process.env.NUOT_ENGINE) =>
             spawnSync(process.execPath, [cli, ...args], {
                 cwd: path.resolve(root, cwd),
+                env: { ...process.env, NUOT_ENGINE: engine },
+                maxBuffer: 4 * 1024 * 1024,
                 encoding: "utf8",
             }),
     };
@@ -320,4 +326,94 @@ test("no-empty-test-file is reported only on files named as test-case files", (t
         1,
         /tests\/added\.test\.ts:0:\d+ sonarjs\/no-empty-test-file/,
     );
+});
+
+test("Rust patterns run on a local checkout and compare with the Git base", (t) => {
+    const rule = "nuot/no-incomplete-html-tag-filter";
+    const { write, commit, run } = fixture(t, { rules: { [rule]: "error" } });
+    const line = "print('🌳'); const filter = /<script>/;\r\n";
+    write("src/page.ts", line);
+    commit("src/page.ts");
+    write("src/page.ts", `${line}const frame = /<iframe>/;\n`);
+    for (const extra of [["--patterns"], []]) {
+        const all = run(["all", ...extra]);
+        expect(all, 1, /page.ts:1:29 nuot\/no-incomplete-html-tag-filter/);
+        assert.match(all.stdout, /2 findings/);
+        const changed = run(["changed", "--base", "HEAD", ...extra]);
+        expect(changed, 1, /page.ts:2:15 nuot\/no-incomplete-html-tag-filter/);
+        assert.match(changed.stdout, /1 findings/);
+    }
+    write("src/page.ts", "const frame = /<iframe>/i;\n");
+    expect(run(["all", "--patterns"]), 0, /0 findings/);
+    write("src/page.ts", "const =");
+    expect(run(["all", "--patterns"]), 2, /page.ts/);
+});
+
+test("the native and Wasm engines agree with every regression case", (t) => {
+    const { write, run } = fixture(t, {
+        rules: Object.fromEntries(patternIds.map((id) => [`nuot/${id}`, "error"])),
+    });
+    const expected: string[] = [];
+    for (const { file, source, expected: ids } of patternCases) {
+        write(file, source);
+        for (const id of ids) expected.push(`${file} nuot/${id}`);
+    }
+    for (const flags of [["--patterns", "--review"], []]) {
+        const result = run(["all", ...flags], undefined, "wasm");
+        expect(result, 1, /files linted/);
+        if (Object.hasOwn(targets, hostKey())) {
+            const native = run(["all", ...flags], undefined, "native");
+            expect(native, 1, /files linted/);
+            assert.equal(native.stdout, result.stdout);
+        }
+        const observed = Array.from(
+            result.stdout.matchAll(/^(.+):\d+:\d+ (nuot\/\S+)/gm),
+            ([, file, rule]) => `${file} ${rule}`,
+        );
+        assert.deepEqual(observed.sort(), expected.sort());
+    }
+});
+
+test("patterns scale without loading configured plugins and honor file selection", (t) => {
+    const { write, run } = fixture(t, {
+        include: "lib/**/*.js",
+        exclude: ["lib/skip.js"],
+        plugins: { custom: "never-installed" },
+    });
+    write("lib/skip.js", "invalid [");
+    write("app.js", "const =");
+    write("lib/large.js", "print(/<script>/);\n".repeat(10000));
+    const result = run(["all", "--patterns"]);
+    expect(result, 1, /1 files linted, 10000 findings/);
+    assert.match(result.stdout, /large.js:10000:7 /);
+});
+
+test("a parser stack limit identifies the file and stops the scan", (t) => {
+    const { write, run } = fixture(t);
+    write("deep.mjs", `export const leaf = root${".next".repeat(50000)};`);
+    expect(run(["all", "--patterns"], undefined, "wasm"), 2, /Cannot lint deep.mjs/);
+});
+
+test("reviews are optional and do not fail the pattern scan", (t) => {
+    const { write, commit, run } = fixture(t, {
+        include: "{scripts,tests}/**/*.ts",
+        exclude: ["tests/ignored.ts"],
+    });
+    const note = "emit('export default ' + JSON.stringify(data));";
+    const check = "emit('<script>' + JSON.stringify(data));";
+    write("tests/ignored.ts", check);
+    write("src/ignored.ts", check);
+    write("scripts/lib.ts", note);
+    commit("scripts/lib.ts");
+    write("tests/page.ts", note);
+    expect(run(["all", "--patterns"]), 0, /2 files linted, 0 findings\./);
+    expect(run(["all", "--patterns", "--review"]), 0, /2 files linted, 0 findings, 2 for review/);
+    const changed = run(["changed", "--patterns", "--review", "--base", "HEAD"]);
+    expect(changed, 0, /tests\/page.ts:1:\d+ nuot\/review-generated-json/);
+    assert.match(changed.stdout, /0 findings, 1 for review/);
+    write("scripts/lib.ts", check);
+    const mixed = run(["all", "--patterns", "--review"]);
+    expect(mixed, 1, /scripts\/lib.ts:1:\d+ nuot\/no-unsafe-code-interpolation/);
+    assert.match(mixed.stdout, /1 findings, 1 for review/);
+    expect(run(["all", "--review"]), 2, /--review requires --patterns/);
 });

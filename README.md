@@ -23,6 +23,69 @@ nuot all
 
 `all` reports existing findings as well. Both commands use the Git root for source paths, including when invoked from a nested workspace. They exit 0 for a clean run, 1 for findings and 2 when the scan could not run. A missing merge base exits 2.
 
+## Rust pattern checks
+
+Run these six checks in a Git working tree, even one without a remote. Nuot runs the Rust checks locally in Node.js. You don't need Rust or a hosted service.
+
+```sh
+pnpm exec nuot all --patterns
+pnpm exec nuot all --patterns --review
+pnpm exec nuot changed --patterns --base origin/main
+```
+
+Nuot loads a prebuilt Node-API addon on Linux x64 (glibc or musl), macOS (Intel or Apple silicon) and Windows x64. If the matching package is missing or fails to load, Nuot uses the bundled WebAssembly build of the same engine. Set `NUOT_ENGINE=native` to require the addon or `NUOT_ENGINE=wasm` to use WebAssembly. The default is `auto`.
+
+`--patterns` runs a fixed suite. It reads `base`, `include` and `exclude` and honors `NOSONAR` comments. It skips ESLint, plugin loading, typed checks and duplication. ESLint settings, overrides and disable directives do not apply in this mode.
+
+Add `--review` to either pattern command to include cases that depend on how the code is used. Nuot counts them separately. A scan with only review items exits 0. The same `include` and `exclude` globs apply to source, tests and scripts. For example, `"include": "{src,scripts}/**/*.{js,ts}"` selects JavaScript and TypeScript in those two directories.
+
+For the regular `all` and `changed` commands, enable individual checks in `nuot.json`. They are off by default. These commands apply the usual ESLint settings and overrides.
+
+```json
+{
+  "rules": {
+    "nuot/no-unsafe-code-interpolation": "error",
+    "nuot/no-incomplete-html-tag-filter": "error",
+    "nuot/no-file-check-before-use": "error",
+    "nuot/no-void-result": "error",
+    "nuot/no-superlinear-regex": "error",
+    "nuot/no-unvalidated-file-write": "error"
+  }
+}
+```
+
+Each check works within one file. Review findings in context, especially for generated code and intentional downloads.
+
+| Rule                            | What it reports                                                                                                                                  |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `no-unsafe-code-interpolation`  | Raw `JSON.stringify` output inserted into a script element or JSX attribute. Use an encoder for the destination.                                 |
+| `no-incomplete-html-tag-filter` | A regex that misses a case variant of a common tag or assumes a strict closing tag. Use an HTML parser to inspect tags.                          |
+| `no-file-check-before-use`      | A Node file operation after a check on the same path. An existence check alone followed by `readFile` or `readFileSync` is skipped.              |
+| `no-void-result`                | Code that reads the result of a local synchronous function with no value-returning statement. Check the effect of the call instead.              |
+| `no-superlinear-regex`          | Selected overlapping repetitions and unanchored searches in regex literals and static `RegExp` strings. Bound repetition or split the input.     |
+| `no-unvalidated-file-write`     | A `fetch` response body flowing into a Node file write through local bindings, property reads or serialization. Check the data before saving it. |
+
+The two review rules are also available individually in `nuot.json`. Enabling them there makes them regular lint rules that count toward the exit status.
+
+| Review rule              | When to look closer                                                                                                          |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `review-generated-json`  | A generated JS or TS declaration contains serialized JSON. Check whether the generated code will later be embedded in HTML.  |
+| `review-html-extraction` | A non-global `match` reads a capture by index. Check whether the input follows a fixed format or must handle arbitrary HTML. |
+
+A metadata or permission check (`stat`, `lstat` or `access`) before a read still triggers `no-file-check-before-use`. So does an existence check before opening, writing or deleting a file. Handle errors from the operation itself.
+
+The engine tracks simple aliases. It does not follow values through arbitrary helper functions or across modules. A clean run cannot establish that all paths are safe.
+
+### GitLab and Bitbucket
+
+In a merge request or pull request job, install dependencies and fetch enough history to reach the merge base. Use a full clone if necessary. The target branch must be available on `origin`. These shell commands use the [GitLab target branch](https://docs.gitlab.com/ci/variables/predefined_variables/) or the [Bitbucket Pipelines destination branch](https://support.atlassian.com/bitbucket-cloud/docs/variables-and-secrets/).
+
+```sh
+target="${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-${BITBUCKET_PR_DESTINATION_BRANCH:?missing target branch}}"
+git fetch origin "refs/heads/$target"
+pnpm exec nuot changed --patterns --base FETCH_HEAD
+```
+
 ## Configuration
 
 Put `nuot.json` at the Git root, or pass `--config <file>`. This example scans multiple workspace source roots and enables an additional rule.
@@ -105,7 +168,7 @@ pnpm test
 pnpm pack
 ```
 
-Mise pins Node, pnpm, Cocogitto and Vale. From a fresh clone, run:
+Install [rustup](https://rustup.rs/) to build from source. Cargo reads the compiler version and WebAssembly target from `rust-toolchain.toml`. Mise pins Node, pnpm, Cocogitto and Vale. From a fresh clone, run:
 
 ```sh
 mise trust
@@ -115,10 +178,9 @@ mise exec -- pnpm run hooks:install
 mise exec -- pnpm run verify
 ```
 
-The CLI source and tests are TypeScript. `pnpm run build` emits the runnable CLI in
-`dist/`, and `pnpm pack` builds it before packaging. CI verifies the minimum supported Node version and the version pinned by Mise.
+`pnpm run build` compiles the CLI, the WebAssembly fallback and the local addon on supported platforms. `pnpm pack` bundles the fallback and lists the native packages as optional dependencies pinned to the CLI version. CI verifies the minimum supported Node version and the version pinned by Mise.
 The security workflow scans dependencies and Git history and runs Semgrep.
-CodeQL and dependency review run once the repository is public.
+The public repository also runs code scanning and dependency review.
 
 Run `pnpm run lint:fast` for Biome or `pnpm run check:self` to scan Nuot
 with its own CLI. The self-check uses `nuot.json` for cognitive complexity,

@@ -9,6 +9,9 @@ permissions:
     contents: read
 
 jobs:
+    native:
+        uses: ./.github/workflows/native.yml
+
     verify:
         name: Verify (Node ${{ matrix.node }})
         runs-on: ubuntu-latest
@@ -34,7 +37,7 @@ jobs:
     # waiting on a name that no longer runs; this name does not change.
     ci-status:
         name: CI Status
-        needs: [verify]
+        needs: [verify, native]
         if: ${{ always() }}
         runs-on: ubuntu-latest
         timeout-minutes: 5

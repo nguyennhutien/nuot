@@ -3,12 +3,11 @@ import { ESLint, type Linter } from "eslint";
 import sonarjs from "eslint-plugin-sonarjs";
 import unicorn from "eslint-plugin-unicorn";
 import type { ScanConfig } from "../../config.ts";
+import { patternRules } from "../patterns.ts";
+import { complexity, type Finding } from "./findings.ts";
 import { arrayCallbackArity } from "./rules/array-callback-arity.ts";
 import { nosonar, nosonarRule } from "./rules/nosonar.ts";
 
-type Finding = Linter.LintMessage & { text: string };
-
-const complexity = "sonarjs/cognitive-complexity";
 const canary = "sonarjs/no-selector-parameter";
 const extensions = "**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}";
 const typedExtensions = "**/*.{ts,cts,mts,tsx}";
@@ -41,7 +40,13 @@ export function createLinter(
                     ...plugins,
                     sonarjs,
                     unicorn,
-                    nuot: { rules: { "array-callback-arity": arrayCallbackArity, nosonar } },
+                    nuot: {
+                        rules: {
+                            ...patternRules,
+                            "array-callback-arity": arrayCallbackArity,
+                            nosonar,
+                        },
+                    },
                 },
                 linterOptions: {
                     reportUnusedDisableDirectives: "off",
@@ -113,7 +118,7 @@ export async function lint(linter: ESLint, file: string, source: string): Promis
     const suppressed = new Set(
         result.messages.filter((message) => message.ruleId === nosonarRule).map((m) => m.line),
     );
-    const lines = source.split("\n");
+    const lines = source.split(/\r\n|[\r\n\u2028\u2029]/);
     return result.messages
         .filter((message) => enabled.has(message.ruleId as string) && !suppressed.has(message.line))
         .map((message) => ({ ...message, text: lines[message.line - 1]?.trim() ?? "" }));
@@ -132,38 +137,4 @@ export async function verifyTyped(linter: ESLint, file: string) {
             `Typed rule canary did not report on ${file}. Check the TSConfig and TypeScript versions.`,
         );
     }
-}
-
-function score(finding: Finding) {
-    const value = /Cognitive Complexity from (\d+) to the \d+/.exec(finding.message)?.[1];
-    if (value === undefined) throw new Error("Unexpected cognitive-complexity diagnostic format");
-    return Number(value);
-}
-
-export function newFindings(
-    head: Finding[],
-    base: Finding[],
-    mode: ScanConfig["complexityMode"] = "ratchet",
-) {
-    const ratchets = (finding: Finding) => mode === "ratchet" && finding.ruleId === complexity;
-    const key = (finding: Finding) =>
-        JSON.stringify([finding.ruleId, finding.text, ratchets(finding) ? "" : finding.message]);
-    const groups = new Map<string, number[]>();
-    for (const finding of base) {
-        const id = key(finding);
-        const value = ratchets(finding) ? score(finding) : 0;
-        const scores = groups.get(id);
-        if (scores) scores.push(value);
-        else groups.set(id, [value]);
-    }
-    for (const values of groups.values()) values.sort((a, b) => a - b);
-
-    return head.filter((finding) => {
-        const values = groups.get(key(finding));
-        const minimum = ratchets(finding) ? score(finding) : 0;
-        const index = values?.findIndex((value) => value >= minimum) ?? -1;
-        if (!values || index < 0) return true;
-        values.splice(index, 1);
-        return false;
-    });
 }

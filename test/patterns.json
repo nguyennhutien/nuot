@@ -1,0 +1,190 @@
+{
+  "no-unsafe-code-interpolation": [
+    ["const page = `<script>boot(${JSON.stringify(user)})</script>`;", 1],
+    ["compile(`export const View = () => <label data={${JSON.stringify(value)}} />;`);", 1],
+    ["emit(`const options = ${escape(JSON.stringify(state))};`);", 0],
+    ["console.log(`Payload: ${JSON.stringify(row)}`);", 0],
+    ["function format(JSON) { return `export default ${JSON.stringify(row)}`; }", 0],
+    ["writeFileSync('data.json', JSON.stringify(settings));", 0],
+    ["emit(`const flag = item !== ${JSON.stringify(key)};`);", 0],
+    [
+      "const choices = `[${items.map(v => JSON.stringify(v)).join(',')}]`; emit(`<Menu list={${choices}}/>`);",
+      1
+    ],
+    [
+      "const choices = `[${items.map(v => encode(JSON.stringify(v))).join(',')}]`; emit(`<Menu list={${choices}}/>`);",
+      0
+    ],
+    ["emit(`<scripture>${JSON.stringify(state)}</scripture>`);", 0],
+    ["const page = `<SCRIPT nonce=\"${nonce}\">boot(${JSON.stringify(data)})</SCRIPT>`;", 1],
+    ["const page = `<script>${JSON.stringify(a)}; use(${JSON.stringify(b)})</script>`;", 2],
+    ["const page = `<script src='app'></script><p>${JSON.stringify(data)}</p>`;", 0],
+    ["const page = `<script>ok()</scripture>${JSON.stringify(data)}</script>`;", 1],
+    [
+      "const json = JSON.stringify(model); const page = `<script type=\"application/json\">${json}</script>`;",
+      1
+    ],
+    ["const page = `<script>const model = ${JSON.stringify(data)};</script>`;", 1],
+    ["emit('<Card options={' + JSON.stringify(props) + '} />');", 1],
+    ["const s = `<Card data={${encode(JSON.stringify(row))}} />`;", 0],
+    ["const s = `<scripture>data: ${JSON.stringify(row)}</scripture>`;", 0],
+    ["const s = `const record={${JSON.stringify(key)}: 1};`;", 0],
+    ["const s = `config={${JSON.stringify(key)}}`;", 0],
+    ["emit(`<Panel label=\"${name}\" data = { ${JSON.stringify(value)} } />`);", 1],
+    ["emit(`<Panel source={${JSON.stringify(a)}} next={${JSON.stringify(b)}} />`);", 2],
+    ["emit('<script nonce=\"' + nonce + '\">run(' + JSON.stringify(input) + ')</script>');", 1],
+    ["emit('<script>' + JSON.stringify(one) + '; use(' + JSON.stringify(two) + ')</script>');", 2],
+    ["emit('<script>' + JSON.stringify(one) + '</script>' + JSON.stringify(two));", 1],
+    ["emit('header' + title + '<script>' + JSON.stringify(two));", 1],
+    ["emit('<Panel name=\"' + name + '\" payload={' + JSON.stringify(row) + '}/>');", 1],
+    ["emit('<script>' + encode(JSON.stringify(one)) + '</script>' + JSON.stringify(two));", 0]
+  ],
+  "no-incomplete-html-tag-filter": [
+    ["const re = /<script\\b[^>]*>/g;", 1],
+    ["const re = /<\\/script\\s*>/i;", 1],
+    ["const re = /<iframe\\b[^>]*>.*<\\/iframe>/gi;", 1],
+    ["const re = /<\\/script[^>]*>/i;", 0],
+    ["const letters = /[<script>]/; const custom = /<scripture>/;", 0],
+    ["const text = '/<script>/'; // /<script>/", 0],
+    ["const parts = text.match(/<script>(.*)<\\/script>/); if (parts) deny();", 1],
+    ["const tag = html.match(/<a>(.*?)<\\/a>/)[0];", 1],
+    ["const tags = html.match(/<script>(.*)<\\/script>/g); use(tags[1]);", 1],
+    ["html.replace(/<script>(.*)<\\/script>/, '');", 1],
+    ["const parts = text.match(/<script>/); use(parts[1]);", 1],
+    [
+      "const parts = text.match(/<script>(.*?)<\\/script>/); function other(parts) { use(parts[1]); }",
+      1
+    ],
+    ["let parts = html.match(/<style>(.*)<\\/style>/); parts = other; take(parts[1]);", 1],
+    ["take(html.match(/<style>(.*)<\\/style>/)?.[2]);", 1]
+  ],
+  "no-file-check-before-use": [
+    ["import fs from 'node:fs'; if (fs.existsSync(p)) fs.readFileSync(p);", 0],
+    [
+      "import { lstatSync as stat, readFileSync as read } from 'fs'; check(stat(link)); read(link);",
+      1
+    ],
+    ["const disk = require('node:fs'); disk.statSync('out'); disk.openSync('out', 'r');", 1],
+    [
+      "import * as files from 'fs/promises'; await files.access(name); await files.readFile(name);",
+      1
+    ],
+    [
+      "const { existsSync, writeFileSync: put } = require('fs'); if (!existsSync(p)) put(p, text);",
+      1
+    ],
+    ["import fs from 'fs'; fs.statSync(a); fs.readFileSync(b);", 0],
+    ["import fs from 'fs'; function f(fs) { fs.existsSync(a); fs.openSync(a); }", 0],
+    ["import fs from 'fs'; function a(){ fs.statSync(x) } function b(){ fs.readFileSync(x) }", 0],
+    ["import fs from 'fs'; if (flag) { fs.statSync(x); } else { fs.readFileSync(x); }", 0],
+    ["const fs = require('other'); fs.existsSync(p); fs.readFileSync(p);", 0],
+    [
+      "import fs from 'node:fs'; function read(p) { if (fs.existsSync(p)) { return fs.readFileSync(p); } }",
+      0
+    ],
+    ["import fs from 'fs'; let p = 'a'; fs.statSync(p); p = 'b'; fs.readFileSync(p);", 0],
+    [
+      "import fs from 'fs'; const name = get(); await fs.promises.stat(name); await fs.promises.readFile(name);",
+      1
+    ],
+    [
+      "import fs from 'fs'; const [p] = names; fs.readFileSync(getPath()); fs.readFileSync('\\ud800');",
+      0
+    ],
+    ["const { file: { p } } = opts; const { label } = meta; consume(p, label);", 0],
+    ["const fs = require('fs'); fs.statSync(foo); function run(){fs.readFileSync(foo)}", 0],
+    [
+      "const {existsSync: has, readFile: load} = require('node:fs'); if (has('note')) load('note', cb);",
+      0
+    ],
+    ["import fs from 'fs'; if (!fs.existsSync(file)) throw Error(); fs.readFileSync(file);", 0],
+    ["import fs from 'fs'; if (fs.existsSync(f)) { fs.readFileSync(f); fs.unlinkSync(f); }", 1],
+    ["import fs from 'fs'; if (fs.existsSync(f)) fs.openSync(f, 'r');", 1],
+    ["import fs from 'fs'; fs.accessSync(f, mode); fs.existsSync(f); fs.readFileSync(f);", 1],
+    ["import fs from 'fs'; fs.statSync(f); { fs.existsSync(f); fs.readFileSync(f); }", 1],
+    ["import fs from 'fs'; fs.existsSync(f); fs.lstatSync(f); fs.readFileSync(f);", 1],
+    ["import fs from 'fs'; fs.existsSync(f); fs.statSync(g); fs.readFileSync(f);", 0],
+    ["import fs from 'fs'; fs.existsSync(f); fs.promises.readFile(f);", 0],
+    ["import fs from 'fs'; fs.existsSync(path); fs.appendFileSync(path, data);", 1]
+  ],
+  "no-void-result": [
+    ["function print() { log(1); } expect(print()).toBeUndefined();", 1],
+    ["const work = () => { if (skip) return; save(); }; const output = work();", 1],
+    ["function send(): void { emit(); } if (send()) stop();", 1],
+    ["function logIt(){ out(); } logIt(); ready && logIt(); void logIt();", 0],
+    ["async function post(){ send(); } const result = post();", 0],
+    ["function* iter(){ yield 1; } use(iter());", 0],
+    ["function get(){ if (ok) return true; } use(get());", 0],
+    ["const answer = () => 42; const x = answer();", 0],
+    ["let flush = () => { run(); }; flush = () => 2; consume(flush());", 0],
+    ["const print = function () { run(); }; const x = print();", 1],
+    ["function print() { function inner(){return 42} inner(); } expect(print());", 1],
+    ["function emit() { send(); } expect(emit()); // NOSONAR: check later", 0],
+    ["/* NOSONAR */ expect(post());\nfunction post(){ send(); }", 0],
+    ["function post(){send();} use(post()); // NOSONARX", 1]
+  ],
+  "no-superlinear-regex": [
+    ["const trailing = /[/\\\\]+$/;", 1],
+    ["const moduleId = /\\.[tj]sx?(?:\\?.*)?$/;", 1],
+    ["const spaces = / +:/;", 1],
+    ["const nested = /^(r+)+$/;", 1],
+    ["const overlap = /^z*z*$/;", 1],
+    ["const fixed = /^\\s+$/; const words = /b+/; const sticky = /a+:/y;", 0],
+    ["const bounded = /x{1,10}$/; const prefix = /abc\\d+$/;", 0],
+    ["const safe = /^(ab+)+$/;", 0],
+    ["const r = new RegExp('^d+d+$');", 1],
+    ["const r = RegExp('k+!', 'g');", 1],
+    ["const r = RegExp('k+!', 'y'); function fake(RegExp) {return new RegExp('k+!')}", 0],
+    ["const a = /k+k/; const b = /(?:z)+$/; const c = /file(?:\\?.*)?$/s;", 0],
+    ["const r = new RegExp(dynamic); const s = RegExp('s+:',flags); const t = RegExp('[');", 0],
+    ["const simple = /abc$/; const s = RegExp('\\ud800');", 0]
+  ],
+  "no-unvalidated-file-write": [
+    [
+      "import {writeFile as put} from 'node:fs/promises'; const r = await fetch(url); const obj = await r.json(); await put(out, JSON.stringify({title: obj.title}));",
+      1
+    ],
+    [
+      "const disk = require('fs'); disk.writeFileSync('config', await (await fetch(url)).text());",
+      1
+    ],
+    [
+      "import fs from 'fs'; const x = await (await fetch(url)).json(); fs.writeFileSync(path, validate(x));",
+      0
+    ],
+    ["import fs from 'fs'; const x = await fetch(url); fs.writeFileSync(out, 'ok');", 0],
+    ["import fs from 'fs'; function copy(fetch) { fs.writeFileSync(out, fetch(path)); }", 0],
+    ["const db = require('db'); db.writeFile(out, await (await fetch(url)).text());", 0],
+    [
+      "import fs from 'fs'; const {title} = await (await fetch(address)).json(); fs.writeFileSync(dest, `value: ${title}`);",
+      1
+    ],
+    [
+      "import fs from 'fs'; const obj = await (await fetch(url)).json(); fs.writeFileSync(path, JSON.stringify({...obj}) + ' ');",
+      1
+    ]
+  ],
+  "review-generated-json": [
+    ["const data = JSON.stringify(config); emit('export default ' + data);", 1],
+    ["emit(`const options = ${JSON.stringify(state)};`);", 1],
+    [
+      "const source = `export const items: readonly string[] = ${JSON.stringify(items, null, 2)} as const;`;",
+      1
+    ],
+    [
+      "const s = `export const value = ${JSON.stringify(row)}; export const key = ${JSON.stringify(id)};`;",
+      2
+    ],
+    ["emit('let settings = ' + JSON.stringify(obj));", 1],
+    ["const s = `<script>boot()</script>const data = ${JSON.stringify(data)};`;", 1],
+    ["const s = `export const x = ${encode(JSON.stringify(value))};`;", 0],
+    ["const s = `const valid = value >= ${JSON.stringify(limit)};`;", 0],
+    ["const s = `const valid = value <= ${JSON.stringify(limit)};`;", 0],
+    ["const s = `const valid = value += ${JSON.stringify(delta)};`;", 0]
+  ],
+  "review-html-extraction": [
+    ["const parts = text.match(/<script data-x>([^<]+)<\\/script>/); if (parts) use(parts[1]);", 1],
+    ["const label = html.match(/<a>(.*?)<\\/a>/)?.[1];", 1],
+    ["const text = html.match(new RegExp('<style>(.*)</style>'))[1];", 1]
+  ]
+}
