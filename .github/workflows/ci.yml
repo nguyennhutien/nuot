@@ -12,6 +12,85 @@ jobs:
     native:
         uses: ./.github/workflows/native.yml
 
+    # The crate compiles three ways: the host for `cargo test`, the Node-API
+    # binding (`--features native`) and the Wasm fallback. Each one compiles
+    # code the others do not, so clippy runs on all three.
+    rust:
+        name: Rust (format, clippy, test)
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
+        defaults:
+            run:
+                working-directory: engine
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+              with:
+                  persist-credentials: false
+            - name: Install the toolchain in rust-toolchain.toml
+              run: rustup toolchain install
+            - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v5
+              with:
+                  path: |
+                      ~/.cargo/registry/index/
+                      ~/.cargo/registry/cache/
+                      engine/target/
+                  key: ${{ runner.os }}-cargo-lint-${{ hashFiles('rust-toolchain.toml', 'engine/Cargo.lock') }}
+            - run: cargo fmt --check
+            - run: cargo clippy --locked --all-targets -- -D warnings
+            - run: cargo clippy --locked --all-targets --features native -- -D warnings
+            - run: cargo clippy --locked --lib --target wasm32-unknown-unknown -- -D warnings
+            # The native feature links against Node-API symbols that only Node
+            # provides, so its behaviour is tested through the CLI in `verify`.
+            - run: cargo test --locked
+
+    # Lefthook runs `cog verify` and Vale before a commit; a commit made with
+    # hooks off still meets them here.
+    conventions:
+        name: Commit messages and prose
+        if: ${{ github.event_name == 'pull_request' }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
+            - name: Install cog 7.0.0, the version in .mise.toml
+              run: |
+                  file=cocogitto-7.0.0-x86_64-unknown-linux-musl.tar.gz
+                  curl -fsSLo "$RUNNER_TEMP/$file" "https://github.com/cocogitto/cocogitto/releases/download/7.0.0/$file"
+                  echo "e03938ff2c4c86d71c00c0f3284dbbe95c5ca76fe34a51f33e945c23010d59bb  $RUNNER_TEMP/$file" | sha256sum -c -
+                  tar -xzf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP" x86_64-unknown-linux-musl/cog
+                  echo "$RUNNER_TEMP/x86_64-unknown-linux-musl" >> "$GITHUB_PATH"
+            # `cog check` reads history through libgit2, which cannot open a
+            # SHA-256 repository, so each message goes through `cog verify`.
+            - name: Check every commit of the pull request
+              env:
+                  BASE_SHA: ${{ github.event.pull_request.base.sha }}
+              run: |
+                  status=0
+                  for sha in $(git rev-list --no-merges "$BASE_SHA..HEAD"); do
+                      git log -1 --format=%B "$sha" > "$RUNNER_TEMP/message"
+                      cog verify --file "$RUNNER_TEMP/message" || { echo "::error::$sha"; status=1; }
+                  done
+                  exit "$status"
+            # The squash commit takes the title, and release-please reads it.
+            # The title goes through the environment so a quote stays data.
+            - name: Check the pull request title
+              env:
+                  PR_TITLE: ${{ github.event.pull_request.title }}
+              run: cog verify "$PR_TITLE"
+            - name: List the files `pnpm run lint:prose` reads
+              id: prose
+              run: echo "files=$(jq -cn '$ARGS.positional' --args *.md .github)" >> "$GITHUB_OUTPUT"
+            - uses: errata-ai/vale-action@518a9136acc6e6668ce7c00d367051e0941e87ff # v3.0.0
+              with:
+                  version: 3.19.0
+                  files: ${{ steps.prose.outputs.files }}
+                  filter_mode: nofilter
+                  fail_level: error
+                  reporter: github-pr-annotations
+
     verify:
         name: Verify (Node ${{ matrix.node }})
         runs-on: ubuntu-latest
@@ -37,7 +116,7 @@ jobs:
     # waiting on a name that no longer runs; this name does not change.
     ci-status:
         name: CI Status
-        needs: [verify, native]
+        needs: [verify, native, rust, conventions]
         if: ${{ always() }}
         runs-on: ubuntu-latest
         timeout-minutes: 5
@@ -47,7 +126,8 @@ jobs:
                   RESULTS: ${{ toJson(needs) }}
               run: |
                   echo "$RESULTS" | jq .
-                  if echo "$RESULTS" | jq -e 'to_entries[] | select(.value.result != "success")' > /dev/null; then
+                  # `conventions` runs on pull requests only and is skipped on `main`.
+                  if echo "$RESULTS" | jq -e 'to_entries[] | select(.value.result != "success" and .value.result != "skipped")' > /dev/null; then
                       echo "::error::A job CI Status needs did not succeed."
                       exit 1
                   fi

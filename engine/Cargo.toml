@@ -28,6 +28,23 @@ oxc_span = "=0.157.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
+# The csszyx engine's table. CI promotes every warning with `-D warnings`.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+nursery = { level = "warn", priority = -1 }
+cargo = { level = "warn", priority = -1 }
+# Each `unsafe {}` block states why it is sound and holds one unsafe operation.
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "deny"
+# The method path it asks for names `oxc_str`, which the engine does not depend on.
+redundant_closure_for_method_calls = "allow"
+# oxc and napi pull two major versions of `syn`; only upstream can align them.
+multiple_crate_versions = "allow"
+
 [profile.release]
 opt-level = "s"
 lto = true

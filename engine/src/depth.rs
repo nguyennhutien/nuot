@@ -76,7 +76,7 @@ fn skip_line(chars: &mut impl Iterator<Item = char>) {
     chars.find(|&c| line_end(c));
 }
 
-fn line_end(c: char) -> bool {
+const fn line_end(c: char) -> bool {
     matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')
 }
 

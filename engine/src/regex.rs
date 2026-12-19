@@ -8,7 +8,7 @@ use oxc_regular_expression::ast::{
     BoundaryAssertionKind, CharacterClassContents, CharacterClassContentsKind,
     CharacterClassEscapeKind, Term,
 };
-use oxc_regular_expression::{LiteralParser, ast::Pattern};
+use oxc_regular_expression::{LiteralParser, Options, ast::Pattern};
 use oxc_semantic::{NodeId, Semantic};
 use oxc_span::GetSpan;
 
@@ -25,7 +25,7 @@ pub fn constructor(sem: &Semantic, id: NodeId, args: &[Argument], hits: &mut Vec
         return;
     };
     let arena = Allocator::default();
-    if let Ok(ast) = LiteralParser::new(&arena, pattern, Some(flags), Default::default()).parse() {
+    if let Ok(ast) = LiteralParser::new(&arena, pattern, Some(flags), Options::default()).parse() {
         inspect(
             sem,
             id,
@@ -259,7 +259,7 @@ fn extracts_capture(sem: &Semantic, id: NodeId, captures: usize) -> bool {
         matches!(nodes.parent_kind(value), AstKind::ComputedMemberExpression(m)
             if m.object.span() == nodes.get_node(value).kind().span()
                 && matches!(&m.expression, Expression::NumericLiteral(i)
-                    if i.value >= 1.0 && i.value <= captures as f64 && i.value.fract() == 0.0))
+                    if i.value >= 1.0 && i.value <= f64::from(u32::try_from(captures).unwrap_or(u32::MAX)) && i.value.fract() == 0.0))
     };
     let result = call.node_id.get();
     if reads_group(result) {
