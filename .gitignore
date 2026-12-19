@@ -9,3 +9,5 @@ coverage/
 /AGENTS.md
 /CLAUDE.md
 /.claude/
+
+/engine/target/
