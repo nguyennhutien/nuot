@@ -18,7 +18,8 @@
   "license": "MIT",
   "scripts": {
     "test": "pnpm run build && cargo test --locked --manifest-path engine/Cargo.toml && node --test \"test/**/*.test.ts\"",
-    "coverage": "pnpm run build --sourceMap && node --eval \"require('node:fs').mkdirSync('coverage', { recursive: true })\" && pnpm run coverage:cli && pnpm run coverage:unit && node scripts/patch-coverage.ts --report=coverage/cli.lcov --report=coverage/unit.lcov",
+    "coverage": "pnpm run build --sourceMap && node --eval \"require('node:fs').mkdirSync('coverage', { recursive: true })\" && pnpm run coverage:cli && pnpm run coverage:unit && pnpm run coverage:rust && node scripts/patch-coverage.ts --report=coverage/cli.lcov --report=coverage/unit.lcov --report=coverage/rust.lcov --report=coverage/rust-native.lcov",
+    "coverage:rust": "bash scripts/coverage-engine.sh",
     "coverage:cli": "node --enable-source-maps --test --experimental-test-coverage --test-coverage-include=\"dist/**\" --test-coverage-include=\"src/**\" --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/cli.lcov \"test/*.test.ts\"",
     "coverage:unit": "node --test --experimental-test-coverage --test-coverage-include=\"src/**\" --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/unit.lcov \"test/unit/*.test.ts\"",
     "hooks:install": "lefthook install",

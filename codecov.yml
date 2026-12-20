@@ -1,0 +1,30 @@
+# CI uploads two reports, one per flag (.github/workflows/ci.yml, `coverage`).
+# The changed-line gate in that job is the one CI Status requires; these
+# statuses show the same numbers on the pull request.
+codecov:
+    require_ci_to_pass: true
+    notify:
+        after_n_builds: 2
+
+coverage:
+    status:
+        project:
+            default:
+                target: auto
+                threshold: 0%
+        patch:
+            default:
+                target: 100%
+                threshold: 0%
+
+flags:
+    typescript:
+        paths:
+            - src/
+    rust:
+        paths:
+            - engine/src/
+
+ignore:
+    # Compiled for wasm32 only, where llvm-cov has no profiler runtime.
+    - engine/src/wasm.rs

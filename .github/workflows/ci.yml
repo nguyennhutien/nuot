@@ -43,6 +43,80 @@ jobs:
             # provides, so its behaviour is tested through the CLI in `verify`.
             - run: cargo test --locked
 
+    # The pre-push gate, run here too: every line a change adds under src/ or
+    # engine/src/ ran in a test. Engine lines count from `cargo test` and from
+    # the CLI tests against an instrumented binding (scripts/coverage-engine.sh).
+    coverage:
+        name: Coverage (changed lines)
+        runs-on: ubuntu-latest
+        timeout-minutes: 25
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
+            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+              with:
+                  node-version: "24.18.0"
+                  cache: pnpm
+            - name: Install the toolchain in rust-toolchain.toml
+              run: rustup toolchain install
+            - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+              with:
+                  tool: cargo-llvm-cov@0.9.2
+            - run: pnpm install --frozen-lockfile --ignore-scripts
+            - run: pnpm run build --sourceMap
+            - run: mkdir -p coverage
+            - run: pnpm run coverage:cli
+            - run: pnpm run coverage:unit
+            - run: pnpm run coverage:rust
+            # A pull request is measured against its own base, which is not
+            # `main` while it is stacked on another branch.
+            - name: Check that every changed line ran
+              env:
+                  BASE: origin/${{ github.base_ref || 'main' }}
+              run: >-
+                  node scripts/patch-coverage.ts --base="$BASE"
+                  --report=coverage/cli.lcov --report=coverage/unit.lcov
+                  --report=coverage/rust.lcov --report=coverage/rust-native.lcov
+            # Codecov and SonarCloud need tokens, which a fork's pull request
+            # does not get. Upload only when one is set.
+            - name: Find the upload tokens
+              id: tokens
+              if: ${{ !cancelled() }}
+              env:
+                  CODECOV: ${{ secrets.CODECOV_TOKEN != '' }}
+                  SONAR: ${{ secrets.SONAR_TOKEN != '' }}
+              run: |
+                  echo "codecov=$CODECOV" >> "$GITHUB_OUTPUT"
+                  echo "sonar=$SONAR" >> "$GITHUB_OUTPUT"
+                  [ "$CODECOV" = true ] || echo "::notice::CODECOV_TOKEN is not set; coverage is not uploaded."
+                  [ "$SONAR" = true ] || echo "::notice::SONAR_TOKEN is not set; SonarCloud does not scan."
+            - name: Upload TypeScript coverage
+              if: ${{ !cancelled() && steps.tokens.outputs.codecov == 'true' }}
+              uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+              with:
+                  token: ${{ secrets.CODECOV_TOKEN }}
+                  files: coverage/cli.lcov,coverage/unit.lcov
+                  disable_search: true
+                  flags: typescript
+                  name: typescript
+            - name: Upload Rust coverage
+              if: ${{ !cancelled() && steps.tokens.outputs.codecov == 'true' }}
+              uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+              with:
+                  token: ${{ secrets.CODECOV_TOKEN }}
+                  files: coverage/rust.lcov,coverage/rust-native.lcov
+                  disable_search: true
+                  flags: rust
+                  name: rust
+            - name: SonarCloud scan
+              if: ${{ !cancelled() && steps.tokens.outputs.sonar == 'true' }}
+              uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+              env:
+                  SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
     # Lefthook runs `cog verify` and Vale before a commit; a commit made with
     # hooks off still meets them here.
     conventions:
@@ -116,7 +190,7 @@ jobs:
     # waiting on a name that no longer runs; this name does not change.
     ci-status:
         name: CI Status
-        needs: [verify, native, rust, conventions]
+        needs: [verify, native, rust, coverage, conventions]
         if: ${{ always() }}
         runs-on: ubuntu-latest
         timeout-minutes: 5
