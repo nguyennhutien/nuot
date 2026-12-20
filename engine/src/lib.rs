@@ -65,10 +65,8 @@ pub fn scan(file: &str, source: &str) -> Result<Vec<Finding>, String> {
     let mut calls = calls::Checks::new(&semantic);
     for node in semantic.nodes().iter() {
         match node.kind() {
-            AstKind::RegExpLiteral(literal) => {
-                if let Some(ast) = &literal.regex.pattern.pattern {
-                    regex::inspect(&semantic, node.id(), ast, literal.regex.flags, &mut hits);
-                }
+            AstKind::RegExpLiteral(literal) if let Some(ast) = &literal.regex.pattern.pattern => {
+                regex::inspect(&semantic, node.id(), ast, literal.regex.flags, &mut hits);
             }
             AstKind::CallExpression(c)
                 if c.callee.is_specific_id("RegExp")

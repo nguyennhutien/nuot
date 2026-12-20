@@ -143,16 +143,15 @@ impl<'s, 'a> Checks<'s, 'a> {
                     } else {
                         Value::Other
                     };
-                    if let Some(fields) = self.fields.get_mut(&id) {
-                        if let Some(key) = member.static_property_name().and_then(|k| k.as_str()) {
-                            if value == Value::Other {
-                                fields.remove(key);
-                            } else {
-                                fields.insert(key.to_owned(), value);
-                            }
+                    let fields = self.fields.entry(id).or_default();
+                    if let Some(key) = member.static_property_name().and_then(|k| k.as_str()) {
+                        if value == Value::Other {
+                            fields.remove(key);
                         } else {
-                            fields.clear();
+                            fields.insert(key.to_owned(), value);
                         }
+                    } else {
+                        fields.clear();
                     }
                 }
             }
