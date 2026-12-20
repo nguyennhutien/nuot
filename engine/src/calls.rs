@@ -230,6 +230,7 @@ impl<'s, 'a> Checks<'s, 'a> {
                 ObjectPropertyKind::ObjectProperty(p) => {
                     (p.key.static_name(), self.value(&p.value))
                 }
+                ObjectPropertyKind::MethodProperty(p) => (p.key.static_name(), Value::Other),
                 ObjectPropertyKind::SpreadProperty(p) => (None, self.value(&p.argument)),
             };
             if let Some(key) = key.and_then(oxc_ast::StaticPropertyName::into_cow_str) {
@@ -597,6 +598,7 @@ impl<'s, 'a> Checks<'s, 'a> {
             | AstKind::AssignmentExpression(_)
             | AstKind::BinaryExpression(_)
             | AstKind::ObjectProperty(_)
+            | AstKind::ObjectMethodProperty(_)
             | AstKind::ArrayExpression(_)
             | AstKind::TemplateLiteral(_)
             | AstKind::StaticMemberExpression(_) => true,

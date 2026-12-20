@@ -31,7 +31,7 @@ fn scale_and_determinism() {
         assert_eq!(first.last().unwrap().line, size + 1);
     }
     assert!(scan("bad.ts", "const =").is_err());
-    assert!(scan("empty.js", "").unwrap().is_empty());
+    assert_eq!(scan("empty.js", "").unwrap(), []);
 }
 
 // Changing an import style or path spelling must preserve the decision.

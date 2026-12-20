@@ -145,6 +145,7 @@
     ["import fs from 'fs'; fs.existsSync(path); fs.appendFileSync(path, data);", 1]
   ],
   "no-void-result": [
+    ["function key() {} const row = { [key()]() {} };", 1],
     ["function send(){} use(send()); //\u0085NOSONAR", 1],
     ["function send(){} use(send()); //\ufeffNOSONAR", 0],
     ["function send(){ emit(); } if ((send())) stop();", 1],
@@ -186,6 +187,18 @@
     ["const simple = /abc$/; const s = RegExp('\\ud800');", 0]
   ],
   "no-unvalidated-file-write": [
+    [
+      "import fs from 'fs'; const body=await (await fetch(url)).text(); const row={body,status:'ok',save(){}}; fs.writeFileSync(out,row.status);",
+      0
+    ],
+    [
+      "import fs from 'fs'; const body=await (await fetch(url)).text(); const row={body,status:'ok',get status(){return this.body}}; fs.writeFileSync(out,row.status);",
+      1
+    ],
+    [
+      "import fs from 'fs'; const body=await (await fetch(url)).text(); const row={body,status:'ok',get [key](){return this.body}}; fs.writeFileSync(out,row.status);",
+      1
+    ],
     [
       "import fs from \"fs\"; const body=await (await fetch(url)).text(); const row={body}; ok && (row.body=\"done\"); fs.writeFileSync(out,row.body);",
       1

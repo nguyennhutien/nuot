@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, type SpawnSyncReturns, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
@@ -9,6 +9,7 @@ import { fileURLToPath, URL } from "node:url";
 import { patternCases, patternIds } from "../scripts/pattern-cases.ts";
 import { hostKey } from "../src/scan/native.ts";
 import targets from "../src/scan/targets.json" with { type: "json" };
+import ambiguousTypeScript from "./ambiguous-typescript.json" with { type: "json" };
 
 const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 
@@ -29,6 +30,7 @@ function fixture(t: TestContext, settings: Record<string, unknown> = {}) {
     };
     write("nuot.json", JSON.stringify(settings));
     return {
+        root,
         git,
         write,
         commit: (...files: string[]) => {
@@ -392,7 +394,57 @@ test("patterns scale without loading configured plugins and honor file selection
 
 const engines = Object.hasOwn(targets, hostKey()) ? ["native", "wasm"] : ["wasm"];
 
+// The parser can exhaust memory before a timeout. Limit the data segment,
+// leaving Node's virtual address space for Wasm and respecting lower limits.
+function parserLimits() {
+    const tool = "/usr/bin/prlimit";
+    if (process.platform !== "linux" || !existsSync(tool)) return [];
+    const inherited = Number(
+        execFileSync(tool, ["--data", "--noheadings", "--raw", "--output", "SOFT"]),
+    );
+    const cap = 1024 ** 3;
+    // The soft limit is always at most the hard limit. "unlimited" parses as NaN.
+    const data = Number.isFinite(inherited) ? Math.min(inherited, cap) : cap;
+    return [tool, `--data=${data}`, "--core=0", "--"];
+}
+
 for (const engine of engines) {
+    test(`the ${engine} engine bounds the cost of nested TypeScript comparisons`, () => {
+        // Each process loads one backend and measures scans after startup.
+        const probe = fileURLToPath(new URL("./parser-cost.mjs", import.meta.url));
+        const [command, ...args] = [...parserLimits(), process.execPath, probe];
+        const result = spawnSync(command, args, {
+            env: { ...process.env, NUOT_ENGINE: engine },
+            encoding: "utf8",
+            timeout: 10_000,
+        });
+        assert.ifError(result.error);
+        assert.equal(result.status, 0, result.stderr || String(result.signal));
+    });
+
+    test(`the ${engine} engine stops on ambiguous TypeScript syntax`, (t) => {
+        const { root, write } = fixture(t);
+        const [command, ...args] = [...parserLimits(), process.execPath, cli, "all", "--patterns"];
+        for (const [source, diagnostic] of [
+            [ambiguousTypeScript, "Invalid Unicode escape sequence"],
+            // The fuzz target consumes the first byte to select the .mts extension.
+            [ambiguousTypeScript.slice(1), "Invalid Unicode escape sequence"],
+            ["[a<(b = ".repeat(24), "Unexpected token"],
+        ]) {
+            write("bad.mts", source);
+            const result = spawnSync(command, args, {
+                cwd: root,
+                env: { ...process.env, NUOT_ENGINE: engine },
+                encoding: "utf8",
+                timeout: 2000,
+            });
+            assert.ifError(result.error);
+            assert.equal(result.status, 2, result.stderr || String(result.signal));
+            assert.equal(result.stdout, "");
+            assert.equal(result.stderr, `nuot: Cannot lint bad.mts: ${diagnostic}\n`);
+        }
+    });
+
     test(`the ${engine} engine rejects early syntax errors in head and base`, (t) => {
         const { write, run, commit } = fixture(t);
         for (const source of ["break;", "const x = 1; const x = 2;"]) {
@@ -510,6 +562,43 @@ for (const engine of engines) {
 }
 
 for (const engine of engines) {
+    test(`the ${engine} engine counts object methods like function expressions`, (t) => {
+        const { write, run } = fixture(t);
+        const scan = (source: string) => {
+            write("deep.ts", source);
+            return run(["all", "--patterns"], undefined, engine);
+        };
+        const chain = (n: number) => `root${".v".repeat(n)}`;
+        const method = (head: string, n: number) =>
+            `const obj = { ${head} { return ${chain(n)} } };`;
+        const returns = (n: number) => `const obj = { m(): string${"[]".repeat(n)} { throw 0 } };`;
+        const accept = (source: string) => {
+            const result = scan(source);
+            assert.equal(result.status, 0, result.stderr || String(result.signal));
+            assert.equal(result.stdout, "nuot all --patterns: 1 files linted, 0 findings.\n");
+            assert.equal(result.stderr, "");
+        };
+        const reject = (source: string, kind = "Expression") => {
+            const result = scan(source);
+            assert.equal(result.status, 2, result.stderr || String(result.signal));
+            assert.equal(result.stdout, "");
+            assert.equal(
+                result.stderr,
+                `nuot: Cannot lint deep.ts: ${kind} nesting exceeds the limit\n`,
+            );
+        };
+        for (const head of ["m()", "get m()", "set m(x)", "m: function()"]) {
+            accept(method(head, 4992));
+            reject(method(head, 4993));
+        }
+        accept(returns(1248));
+        reject(returns(1249), "TypeScript type");
+        // The key belongs to the object, outside the method's function.
+        accept(method(`[${chain(4996)}]()`, 0));
+        reject(method(`[${chain(4997)}]()`, 0));
+        reject(`const obj = { m() {} }${".v".repeat(4997)};`);
+    });
+
     test(`the ${engine} engine limits expression depth before binding`, (t) => {
         const { write, run } = fixture(t);
         const chain = (length: number) => `export const leaf = root${".next".repeat(length)};`;
