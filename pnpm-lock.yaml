@@ -8,7 +8,7 @@ overrides:
   eslint-plugin-sonarjs>typescript: 6.0.3
   micromark-extension-math>katex@>=0.16.0 <0.18.2: ^0.19.0
 
-pnpmfileChecksum: sha256-WBmWcKmyuF1I6E9Lelhj2oO2kVT7f0Zp5kX9J8pBoeU=
+pnpmfileChecksum: sha256-SDFLQHaZmAIVW8IxATSha8zmp5MAxYYypIYyI/yct/o=
 
 importers:
 

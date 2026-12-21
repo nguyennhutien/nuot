@@ -53,7 +53,7 @@ jobs:
             - run: pnpm run verify
             - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
               with:
-                  pattern: binding-*
+                  pattern: core-*
                   merge-multiple: true
                   path: ${{ runner.temp }}/release
             - name: Pack and smoke-test
@@ -67,13 +67,13 @@ jobs:
                   files=("$dir"/nuot-*.tgz)
                   test "${#files[@]}" -eq "$((1 + ${#keys[@]}))"
                   for key in "${keys[@]}"; do
-                      name="@nuot/binding-$key"
+                      name="@nuot/core-$key"
                       jq -e --arg name "$name" '.optionalDependencies[$name] == .version' "$RUNNER_TEMP/cli.json"
-                      tar -xOf "$dir/nuot-binding-$key-$version.tgz" package/package.json |
+                      tar -xOf "$dir/nuot-core-$key-$version.tgz" package/package.json |
                           jq -e --arg name "$name" --arg version "$version" '.name == $name and .version == $version'
                   done
                   smoke="$RUNNER_TEMP/smoke"
-                  npm install --prefix "$smoke" --ignore-scripts --no-audit --no-fund "$cli" "$dir/nuot-binding-linux-x64-gnu-$version.tgz"
+                  npm install --prefix "$smoke" --ignore-scripts --no-audit --no-fund "$cli" "$dir/nuot-core-linux-x64-gnu-$version.tgz"
                   cd "$smoke"
                   git init -q
                   echo 'const example = 1' > example.ts

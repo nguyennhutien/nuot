@@ -7,7 +7,7 @@ import { patternCases } from "./pattern-cases.ts";
 const require = createRequire(import.meta.url);
 const dir = path.resolve(process.argv[2]);
 const pkg = require(path.join(dir, "package.json"));
-assert.equal(pkg.name, `@nuot/binding-${hostKey()}`);
+assert.equal(pkg.name, `@nuot/core-${hostKey()}`);
 assert.equal(pkg.version, require("../package.json").version);
 const { analyze }: { analyze: Analyze } = require(dir);
 for (const { file, source, expected } of patternCases) {

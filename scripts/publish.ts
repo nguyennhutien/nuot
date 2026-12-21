@@ -13,7 +13,7 @@ export async function publishRelease(
     pause: () => Promise<void> = () => sleep(10_000),
 ) {
     if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("Expected a stable release version");
-    const bindings = Object.keys(targets).map((key) => `binding-${key}`);
+    const bindings = Object.keys(targets).map((key) => `core-${key}`);
     const packages = [...bindings, "cli"].map((name) => {
         const file = path.resolve(directory, `nuot-${name}-${version}.tgz`);
         const integrity = `sha512-${createHash("sha512").update(readFileSync(file)).digest("base64")}`;

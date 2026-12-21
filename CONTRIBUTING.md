@@ -24,7 +24,7 @@ The dispatch is a dry run until the repository variable `NPM_TRUSTED_PUBLISHING`
 
 For each existing package on npm, configure a GitHub Actions trusted publisher for `nguyennhutien/nuot`, workflow `npm-publish.yml`, environment `npm-publish`, with permission to publish. Restrict the environment to `main` and add a maintainer review if supported by the repository plan. Enable private vulnerability reporting before opening the repository to contributions.
 
-The CLI and each package listed in `src/scan/targets.json` need separate npm ownership and trusted publishers. For each new package, an authenticated maintainer must first publish its dry-run tarball. Publish the bindings before the CLI. Enable `NPM_TRUSTED_PUBLISHING` once all packages are configured.
+The CLI and each `@nuot/core-<platform>` package need separate npm ownership and trusted publishers. The platform names come from `src/scan/targets.json`. For each new package, an authenticated maintainer must first publish its dry-run tarball. Publish the bindings before the CLI. Enable `NPM_TRUSTED_PUBLISHING` once all packages are configured.
 
 If an upload fails, rerun the failed publish job with the original artifacts. The job compares each tarball with the integrity value on npm and skips matching versions. If the contents differ, the job stops before any uploads. Check the release artifacts and version before trying again.
 
