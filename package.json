@@ -26,7 +26,7 @@
     "lint:fast": "biome check",
     "lint:source": "eslint .",
     "lint:md": "markdownlint --ignore CHANGELOG.md \"*.md\" \".github/**/*.md\" && prettier --check \"*.md\" \".github/**/*.md\"",
-    "lint:prose": "mise exec -- vale --minAlertLevel=error *.md .github",
+    "lint:prose": "mise exec -- vale --no-wrap *.md .github",
     "lint:redos": "RECHECK_BACKEND=pure eslint --config eslint.redos.config.mjs src",
     "lint": "pnpm run lint:fast && pnpm run lint:source && pnpm run lint:md && pnpm run lint:redos && pnpm run check:self",
     "audit:security": "pnpm audit --audit-level high",

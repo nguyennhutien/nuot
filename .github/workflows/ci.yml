@@ -154,16 +154,47 @@ jobs:
               env:
                   PR_TITLE: ${{ github.event.pull_request.title }}
               run: cog verify "$PR_TITLE"
-            - name: List the files `pnpm run lint:prose` reads
-              id: prose
-              run: echo "files=$(jq -cn '$ARGS.positional' --args *.md .github)" >> "$GITHUB_OUTPUT"
-            - uses: errata-ai/vale-action@518a9136acc6e6668ce7c00d367051e0941e87ff # v3.0.0
-              with:
-                  version: 3.19.0
-                  files: ${{ steps.prose.outputs.files }}
-                  filter_mode: nofilter
-                  fail_level: error
-                  reporter: github-pr-annotations
+            - name: Install Vale 3.19.0, the version in .mise.toml
+              run: |
+                  file=vale_3.19.0_Linux_64-bit.tar.gz
+                  cd "$RUNNER_TEMP"
+                  curl -fsSLo "$file" "https://github.com/vale-cli/vale/releases/download/v3.19.0/$file"
+                  echo "c8f9d6c8055442bc7e9c121b2498e6f0e3fb670f4665e6ee577f1897f7665cf6  $file" | sha256sum -c -
+                  tar -xzf "$file" vale
+                  echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+            - name: Run Vale and summarize all findings
+              run: |
+                  status=0
+                  vale --output=JSON *.md .github > "$RUNNER_TEMP/vale.json" || status=$?
+                  if [ "$status" -gt 1 ]; then exit "$status"; fi
+                  jq -ce '
+                      [to_entries[] | .key as $file | .value[] | . + {file: $file}]
+                  ' "$RUNNER_TEMP/vale.json" > "$RUNNER_TEMP/vale-findings.json"
+
+                  {
+                      echo "### Vale prose check"
+                      echo
+                      jq -r '
+                          def cell: @html | gsub("[|]"; "&#124;") | gsub("`"; "&#96;") | gsub("[\r\n]"; " ");
+                          "**Errors** \(map(select(.Severity == "error")) | length) · **Warnings** \(map(select(.Severity == "warning")) | length)",
+                          (select(length > 0) |
+                              "",
+                              "| File | Line | Severity | Rule | Message |",
+                              "| --- | ---: | --- | --- | --- |",
+                              (.[] | "| \(.file | cell) | \(.Line) | \(.Severity) | \(.Check | cell) | \(.Message | cell) |")
+                          )
+                      ' "$RUNNER_TEMP/vale-findings.json"
+                  } >> "$GITHUB_STEP_SUMMARY"
+
+                  # GitHub shows up to ten annotations per level in one step.
+                  jq -r '
+                      def text: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A");
+                      def property: text | gsub(","; "%2C") | gsub(":"; "%3A");
+                      map(select(.Severity == "error" or .Severity == "warning")) |
+                      group_by(.Severity)[] | .[:10][] |
+                      "::\(.Severity) file=\(.file | property),line=\(.Line),col=\(.Span[0]),title=\(.Check | property)::\(.Message | text)"
+                  ' "$RUNNER_TEMP/vale-findings.json"
+                  exit "$status"
 
     verify:
         name: Verify (Node ${{ matrix.node }})
