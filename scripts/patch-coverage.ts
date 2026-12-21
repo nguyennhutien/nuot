@@ -1,13 +1,15 @@
-// Lines under src/ that differ from the merge base and that no test ran.
+// Lines under src/ and engine/src/ that differ from the merge base and that no
+// test ran.
 //
 //   node scripts/patch-coverage.ts [--base=<ref>] [--report=<lcov>]...
 //
-// `pnpm run coverage` writes the reports and then runs this. It writes two: the
-// tests that spawn the built CLI, mapped back to src/ through source maps, and
-// the tests that import src/ directly. In one run Node merged the two views of
-// the same file badly, and lines the CLI ran read as unrun. The default base is
-// origin/main. Exits 0 when every changed line a test could reach ran, 1 when
-// some did not, 2 when an input is missing.
+// `pnpm run coverage` writes the reports and then runs this. Node writes two:
+// the tests that spawn the built CLI, mapped back to src/ through source maps,
+// and the tests that import src/ directly. In one run Node merged the two views
+// of the same file badly, and lines the CLI ran read as unrun. llvm-cov writes
+// the engine's (scripts/coverage-engine.sh). The default base is origin/main.
+// Exits 0 when every changed line a test could reach ran, 1 when some did not,
+// 2 when an input is missing.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -19,6 +21,17 @@ import { pathToFileURL } from "node:url";
  * no source-map segment points at them.
  */
 const NOT_EMITTED = /^\s*(?:import type |#!)/;
+
+/**
+ * Whether the gate measures a file. `wasm.rs` compiles only for wasm32, where
+ * llvm-cov has no profiler runtime; the CLI tests run it through the Wasm engine.
+ */
+export function measuredFile(file: string) {
+    return (
+        /^src\/.*\.ts$/.test(file) ||
+        (/^engine\/src\/.*\.rs$/.test(file) && file !== "engine/src/wasm.rs")
+    );
+}
 
 /** Hit counts per file and line from an lcov report, paths relative to `root`. */
 export function readLcov(text: string, root: string) {
@@ -87,13 +100,12 @@ function main(argv: string[]) {
         console.error("Cannot find a merge base. Fetch the base or pass --base=<ref>.");
         return 2;
     }
-    const isSource = (file: string) => /^src\/.*\.ts$/.test(file);
     const changed = new Map<string, number[]>();
     for (const file of git("diff", "--name-only", "--diff-filter=AM", base, "--").split("\n")) {
-        if (isSource(file)) changed.set(file, addedLines(git("diff", "-U0", base, "--", file)));
+        if (measuredFile(file)) changed.set(file, addedLines(git("diff", "-U0", base, "--", file)));
     }
     for (const file of git("ls-files", "--others", "--exclude-standard").split("\n")) {
-        if (!isSource(file)) continue;
+        if (!measuredFile(file)) continue;
         const count = readFileSync(file, "utf8").split("\n").length;
         changed.set(
             file,

@@ -189,7 +189,8 @@ mise exec -- pnpm run verify
 ```
 
 `pnpm run build` compiles the CLI, the WebAssembly fallback and the local addon on supported platforms. `pnpm pack` bundles the fallback and lists the native packages as optional dependencies pinned to the CLI version. CI verifies the minimum supported Node version and the version pinned by Mise.
-The security workflow scans dependencies and Git history and runs Semgrep.
+CI also runs `cargo fmt` and clippy on the engine for the host, the addon and WebAssembly.
+The security workflow scans npm and Cargo dependencies and Git history and runs Semgrep.
 The public repository also runs code scanning and dependency review.
 
 Run `pnpm run lint:fast` for Biome or `pnpm run check:self` to scan Nuot
@@ -199,9 +200,12 @@ results can differ because the server runs a separate analyzer and profile.
 Both local checks run as part of `pnpm run verify`.
 
 `pnpm run coverage` runs the tests with Node's coverage and fails when a line
-under `src/` that differs from `origin/main` ran in no test. Pass another base
-to the last step with `node scripts/patch-coverage.ts --base=<ref>
---report=coverage/cli.lcov --report=coverage/unit.lcov`. `pnpm run lint:prose`
+under `src/` or `engine/src/` that differs from `origin/main` ran in no test.
+Engine lines come from `cargo test` and from the CLI tests run against an
+instrumented addon, which needs
+[cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) 0.9.2. Pass another
+base to the last step with `node scripts/patch-coverage.ts --base=<ref>` and
+the four reports in `coverage/`. `pnpm run lint:prose`
 runs Vale on the Markdown files with the styles in `.vale/styles/nuot`. The
 pre-push hook runs `pnpm run verify:push`, which adds both to `verify`.
 

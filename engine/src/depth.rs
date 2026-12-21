@@ -1,8 +1,9 @@
-use oxc_ast::ast::{Expression, Program, TSType};
+use oxc_ast::ast::{Expression, Function, ObjectMethodProperty, Program, TSType};
 use oxc_ast_visit::{
     Visit,
     walk::{walk_expression, walk_ts_type},
 };
+use oxc_semantic::ScopeFlags;
 use oxc_span::{GetSpan, SourceType};
 
 const MAX_OPEN_PARENS: usize = 64;
@@ -76,7 +77,7 @@ fn skip_line(chars: &mut impl Iterator<Item = char>) {
     chars.find(|&c| line_end(c));
 }
 
-fn line_end(c: char) -> bool {
+const fn line_end(c: char) -> bool {
     matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')
 }
 
@@ -89,6 +90,7 @@ const COMPLEX_COST: usize = 4;
 
 enum Node<'a> {
     Expression(&'a Expression<'a>),
+    Method(&'a Function<'a>),
     Type(&'a TSType<'a>),
 }
 
@@ -113,6 +115,14 @@ impl<'a> Visit<'a> for Depth<'a> {
         self.enqueue(Node::Expression(self.alloc(expr)), expr.span().size());
     }
 
+    fn visit_object_method_property(&mut self, method: &ObjectMethodProperty<'a>) {
+        // Oxc visits a method's function directly. Charge it like a function
+        // expression, leaving the computed key at the object's depth.
+        self.visit_property_key(&method.key);
+        let function = self.alloc(method.value.as_ref());
+        self.enqueue(Node::Method(function), function.span.size());
+    }
+
     fn visit_ts_type(&mut self, ty: &TSType<'a>) {
         self.enqueue(Node::Type(self.alloc(ty)), ty.span().size());
     }
@@ -127,7 +137,9 @@ pub fn check(program: &Program<'_>) -> Result<(), String> {
     while let Some((node, cost)) = depth.pending.pop() {
         if cost > BUDGET {
             return Err(match node {
-                Node::Expression(_) => "Expression nesting exceeds the limit".into(),
+                Node::Expression(_) | Node::Method(_) => {
+                    "Expression nesting exceeds the limit".into()
+                }
                 Node::Type(_) => "TypeScript type nesting exceeds the limit".into(),
             });
         }
@@ -139,8 +151,30 @@ pub fn check(program: &Program<'_>) -> Result<(), String> {
                 }
                 walk_expression(&mut depth, expr);
             }
+            Node::Method(function) => depth.visit_function(function, ScopeFlags::Function),
             Node::Type(ty) => walk_ts_type(&mut depth, ty),
         }
     }
     Ok(())
+}
+
+#[test]
+fn object_method_depth() {
+    use oxc_allocator::Allocator;
+    use oxc_parser::Parser;
+
+    // Check the boundary before binding so even an unchecked tree stays off the stack.
+    let limit = BUDGET - 2 * COMPLEX_COST;
+    for head in ["m()", "m: function()", "get m()", "set m(x)"] {
+        for n in [limit, limit + 1] {
+            let source = format!(
+                "const obj = {{ {head} {{ return root{} }} }};",
+                ".v".repeat(n)
+            );
+            let arena = Allocator::default();
+            let parsed = Parser::new(&arena, &source, SourceType::mjs()).parse();
+            assert!(parsed.diagnostics.is_empty());
+            assert_eq!(check(&parsed.program).is_ok(), n == limit, "{head} at {n}");
+        }
+    }
 }

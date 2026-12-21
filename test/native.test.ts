@@ -9,12 +9,20 @@ import {
     rmSync,
     writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 import { licenses } from "../scripts/licenses.ts";
 import { hostKey } from "../src/scan/native.ts";
 import targets from "../src/scan/targets.json" with { type: "json" };
+
+test("the native binding rejects a non-string source and remains usable", (t) => {
+    if (!Object.hasOwn(targets, hostKey())) return t.skip("No native binding for this platform");
+    const { analyze } = createRequire(import.meta.url)("../dist/native/index.node");
+    assert.throws(() => analyze("input.ts", null), { code: "StringExpected" });
+    assert.deepEqual(JSON.parse(analyze("input.ts", "const x = 1;")), { Ok: [] });
+});
 
 test("a packed CLI selects a matching binary and falls back only during loading", (t) => {
     const root = mkdtempSync(path.join(tmpdir(), "nuot-native-"));

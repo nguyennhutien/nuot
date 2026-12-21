@@ -1,7 +1,7 @@
 //! Track literal fragments in source order, across holes in templates and
 //! concatenations. Each fragment takes linear time and constant extra space.
-#[derive(Clone, Copy, Default, PartialEq)]
-pub(super) enum Context {
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum Context {
     #[default]
     Text,
     Tag,

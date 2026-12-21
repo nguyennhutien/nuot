@@ -15,7 +15,7 @@ mod regex;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 
-#[derive(Debug, PartialEq, Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Finding {
     pub rule: &'static str,
     pub message: &'static str,
@@ -25,10 +25,17 @@ pub struct Finding {
 
 type Hit = (u32, &'static str, &'static str);
 
-/// Parse a single JS/TS module, never executing it. For n source bytes and k
-/// findings, after Oxc parsing and binding, sort in O(k log k), then walk the
-/// text once, O(n + k), even for many findings on one long Unicode line.
-/// Both native and Wasm use one-based UTF-16 coordinates, like ESLint.
+/// Parse a single JS/TS module, never executing it.
+///
+/// For n source bytes and k findings, after Oxc parsing and binding, sort in
+/// O(k log k), then walk the text once, O(n + k), even for many findings on one
+/// long Unicode line. Both native and Wasm use one-based UTF-16 coordinates,
+/// like ESLint.
+///
+/// # Errors
+///
+/// Returns the first parser or binder diagnostic, an unsupported file
+/// extension, or nesting deeper than the engine's budget.
 pub fn scan(file: &str, source: &str) -> Result<Vec<Finding>, String> {
     let kind = SourceType::from_path(file).map_err(|_| "Unsupported file type")?;
     // Match the ESLint parser's JSX setting for .js, .mjs and .cjs.
@@ -58,22 +65,20 @@ pub fn scan(file: &str, source: &str) -> Result<Vec<Finding>, String> {
     let mut calls = calls::Checks::new(&semantic);
     for node in semantic.nodes().iter() {
         match node.kind() {
-            AstKind::RegExpLiteral(literal) => {
-                if let Some(ast) = &literal.regex.pattern.pattern {
-                    regex::inspect(&semantic, node.id(), ast, literal.regex.flags, &mut hits);
-                }
+            AstKind::RegExpLiteral(literal) if let Some(ast) = &literal.regex.pattern.pattern => {
+                regex::inspect(&semantic, node.id(), ast, literal.regex.flags, &mut hits);
             }
             AstKind::CallExpression(c)
                 if c.callee.is_specific_id("RegExp")
                     && c.callee.is_global_reference(semantic.scoping()) =>
             {
-                regex::constructor(&semantic, node.id(), &c.arguments, &mut hits)
+                regex::constructor(&semantic, node.id(), &c.arguments, &mut hits);
             }
             AstKind::NewExpression(c)
                 if c.callee.is_specific_id("RegExp")
                     && c.callee.is_global_reference(semantic.scoping()) =>
             {
-                regex::constructor(&semantic, node.id(), &c.arguments, &mut hits)
+                regex::constructor(&semantic, node.id(), &c.arguments, &mut hits);
             }
             _ => calls.visit(node, &mut hits),
         }
@@ -86,17 +91,7 @@ pub fn scan(file: &str, source: &str) -> Result<Vec<Finding>, String> {
     let mut comments = program
         .comments
         .iter()
-        .filter(|c| {
-            let text = c
-                .content_span()
-                .source_text(source)
-                // ECMAScript whitespace includes BOM and excludes NEXT LINE.
-                .trim_start_matches(|ch: char| {
-                    ch == '\u{feff}' || (ch.is_whitespace() && ch != '\u{85}')
-                });
-            text.strip_prefix("NOSONAR")
-                .is_some_and(|s| !s.starts_with(|ch: char| ch.is_ascii_alphanumeric() || ch == '_'))
-        })
+        .filter(|c| nosonar(c.content_span().source_text(source)))
         .peekable();
     let mut result = Vec::new();
     let (mut line, mut column, mut cr) = (1, 1, false);
@@ -134,4 +129,13 @@ pub fn scan(file: &str, source: &str) -> Result<Vec<Finding>, String> {
         result.truncate(start);
     }
     Ok(result)
+}
+
+/// Whether a comment's text suppresses findings on its line, as `NOSONAR` does.
+fn nosonar(comment: &str) -> bool {
+    // ECMAScript whitespace includes BOM and excludes NEXT LINE.
+    let text = comment
+        .trim_start_matches(|ch: char| ch == '\u{feff}' || (ch.is_whitespace() && ch != '\u{85}'));
+    text.strip_prefix("NOSONAR")
+        .is_some_and(|s| !s.starts_with(|ch: char| ch.is_ascii_alphanumeric() || ch == '_'))
 }

@@ -26,6 +26,39 @@ jobs:
                   node-version: "24.18.0"
             - run: pnpm run audit:security
 
+    # The crates in engine/Cargo.lock ship inside the binding and the Wasm
+    # module. Licenses, bans and sources change only with a pull request.
+    cargo-deny:
+        name: cargo deny
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+              with:
+                  persist-credentials: false
+            - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+              with:
+                  tool: cargo-deny@0.22.0
+            # cargo-deny runs `cargo metadata` with the pinned toolchain.
+            - run: rustup toolchain install
+            - run: cargo deny --manifest-path engine/Cargo.toml --locked check bans licenses sources
+
+    # Advisories, like `pnpm audit`, can appear for a crate already on `main`.
+    cargo-advisories:
+        name: cargo deny advisories
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+              with:
+                  persist-credentials: false
+            - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+              with:
+                  tool: cargo-deny@0.22.0
+            # cargo-deny runs `cargo metadata` with the pinned toolchain.
+            - run: rustup toolchain install
+            - run: cargo deny --manifest-path engine/Cargo.toml --locked check advisories
+
     codeql:
         name: CodeQL
         if: ${{ !github.event.repository.private }}
@@ -42,7 +75,7 @@ jobs:
                   persist-credentials: false
             - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4
               with:
-                  languages: javascript-typescript
+                  languages: javascript-typescript, rust
                   queries: security-and-quality
                   build-mode: none
             - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
@@ -88,19 +121,20 @@ jobs:
                   python-version: "3.12"
             - run: pip install semgrep
             - name: Scan high-confidence security rules
-              run: semgrep scan --config p/javascript --config p/typescript --severity ERROR --error --metrics=off
+              run: semgrep scan --config p/javascript --config p/typescript --config p/rust --severity ERROR --error --metrics=off
             - name: Scan additional rules
               continue-on-error: true
-              run: semgrep scan --config p/javascript --config p/typescript --config p/owasp-top-ten --config p/secrets --metrics=off
+              run: semgrep scan --config p/javascript --config p/typescript --config p/rust --config p/owasp-top-ten --config p/secrets --metrics=off
 
     # The one security check the `main` ruleset requires, so a job added here
     # counts without a ruleset edit. A skipped job passes: dependency review
-    # runs on pull requests only. On a pull request `pnpm audit` is reported
-    # and does not fail this check, since an advisory for a dependency already
-    # on `main` is not that pull request's doing.
+    # runs on pull requests only. On a pull request `pnpm audit` and the cargo
+    # advisories are reported and do not fail this check, since an advisory
+    # for a dependency already on `main` is not that pull request's doing.
     security-status:
         name: Security Status
-        needs: [pnpm-audit, codeql, dependency-review, gitleaks, semgrep]
+        needs:
+            [pnpm-audit, cargo-deny, cargo-advisories, codeql, dependency-review, gitleaks, semgrep]
         if: ${{ always() }}
         runs-on: ubuntu-latest
         timeout-minutes: 5
@@ -114,7 +148,7 @@ jobs:
                   if echo "$RESULTS" | jq -e --arg event "$EVENT" '
                       to_entries[]
                       | select(.value.result == "failure" or .value.result == "cancelled")
-                      | select((.key == "pnpm-audit" and $event == "pull_request") | not)' > /dev/null; then
+                      | select(((.key == "pnpm-audit" or .key == "cargo-advisories") and $event == "pull_request") | not)' > /dev/null; then
                       echo "::error::A job Security Status needs failed or was cancelled."
                       exit 1
                   fi

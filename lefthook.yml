@@ -4,6 +4,9 @@ pre-commit:
         source:
             glob: "*.{mjs,ts,json}"
             run: pnpm run lint:fast && pnpm run lint:source && pnpm run typecheck
+        rust:
+            glob: "{engine/**/*.rs,engine/*.toml,rust-toolchain.toml}"
+            run: cargo fmt --check --manifest-path engine/Cargo.toml && cargo clippy --locked --manifest-path engine/Cargo.toml --all-targets -- -D warnings
         markdown:
             glob: "*.md"
             run: pnpm run lint:md && pnpm run lint:prose

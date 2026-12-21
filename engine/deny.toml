@@ -1,0 +1,25 @@
+# `cargo deny check` in security.yml. The native binding and the Wasm module
+# ship these crates compiled in, so their advisories and licenses reach users.
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+
+[licenses]
+version = 2
+allow = ["MIT", "Apache-2.0", "Unicode-3.0", "ISC", "Unlicense"]
+confidence-threshold = 0.93
+
+[licenses.private]
+ignore = true
+
+[bans]
+# oxc and napi bring two major versions of `syn`; Cargo.toml says the same.
+multiple-versions = "allow"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

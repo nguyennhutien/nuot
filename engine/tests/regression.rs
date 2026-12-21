@@ -18,6 +18,22 @@ fn cases() {
 }
 
 #[test]
+fn shebang_ends_before_the_first_statement() {
+    let open = "(".repeat(65);
+    let source = format!("#!node {open}\nprint(/<script>/);");
+    let hits = scan("script.js", &source).unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].rule, "no-incomplete-html-tag-filter");
+    assert_eq!(hits[0].line, 2);
+
+    let source = format!("#!/usr/bin/env node\n{open}1{};", ")".repeat(65));
+    assert_eq!(
+        scan("script.js", &source).unwrap_err(),
+        "Source parenthesis nesting exceeds the limit"
+    );
+}
+
+#[test]
 fn scale_and_determinism() {
     for size in [1, 100, 10_000] {
         let source = format!(
@@ -31,7 +47,7 @@ fn scale_and_determinism() {
         assert_eq!(first.last().unwrap().line, size + 1);
     }
     assert!(scan("bad.ts", "const =").is_err());
-    assert!(scan("empty.js", "").unwrap().is_empty());
+    assert_eq!(scan("empty.js", "").unwrap(), []);
 }
 
 // Changing an import style or path spelling must preserve the decision.

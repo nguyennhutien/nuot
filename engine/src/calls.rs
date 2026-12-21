@@ -1,5 +1,12 @@
 use super::{Hit, interpolation::Context};
-use oxc_ast::{AstKind, ast::*};
+use oxc_ast::{
+    AstKind,
+    ast::{
+        Argument, BinaryExpression, BindingPattern, CallExpression, Expression,
+        ImportDeclarationSpecifier, ObjectExpression, ObjectPropertyKind, PropertyKey, Statement,
+        VariableDeclarator,
+    },
+};
 use oxc_semantic::{AstNode, IsGlobalReference, NodeId, Semantic, SymbolId};
 use oxc_span::GetSpan;
 use std::collections::{HashMap, HashSet};
@@ -136,16 +143,15 @@ impl<'s, 'a> Checks<'s, 'a> {
                     } else {
                         Value::Other
                     };
-                    if let Some(fields) = self.fields.get_mut(&id) {
-                        if let Some(key) = member.static_property_name().and_then(|k| k.as_str()) {
-                            if value == Value::Other {
-                                fields.remove(key);
-                            } else {
-                                fields.insert(key.to_owned(), value);
-                            }
+                    let fields = self.fields.entry(id).or_default();
+                    if let Some(key) = member.static_property_name().and_then(|k| k.as_str()) {
+                        if value == Value::Other {
+                            fields.remove(key);
                         } else {
-                            fields.clear();
+                            fields.insert(key.to_owned(), value);
                         }
+                    } else {
+                        fields.clear();
                     }
                 }
             }
@@ -223,9 +229,10 @@ impl<'s, 'a> Checks<'s, 'a> {
                 ObjectPropertyKind::ObjectProperty(p) => {
                     (p.key.static_name(), self.value(&p.value))
                 }
+                ObjectPropertyKind::MethodProperty(p) => (p.key.static_name(), Value::Other),
                 ObjectPropertyKind::SpreadProperty(p) => (None, self.value(&p.argument)),
             };
-            if let Some(key) = key.and_then(|k| k.into_cow_str()) {
+            if let Some(key) = key.and_then(oxc_ast::StaticPropertyName::into_cow_str) {
                 // Unresolved expressions and getters can read another field.
                 if value == Value::Other {
                     fields.remove(key.as_ref());
@@ -329,7 +336,7 @@ impl<'s, 'a> Checks<'s, 'a> {
             && map
                 .callee
                 .get_member_expr()
-                .and_then(|m| m.static_property_name())
+                .and_then(oxc_ast::ast::MemberExpression::static_property_name)
                 .is_some_and(|n| n == "map")
             && let Some(Expression::ArrowFunctionExpression(callback)) = argument(map, 0)
             && let Some(body) = callback.get_expression()
@@ -590,6 +597,7 @@ impl<'s, 'a> Checks<'s, 'a> {
             | AstKind::AssignmentExpression(_)
             | AstKind::BinaryExpression(_)
             | AstKind::ObjectProperty(_)
+            | AstKind::ObjectMethodProperty(_)
             | AstKind::ArrayExpression(_)
             | AstKind::TemplateLiteral(_)
             | AstKind::StaticMemberExpression(_) => true,
@@ -614,7 +622,7 @@ fn method(name: &str) -> Value<'_> {
         Value::Method(name)
     }
 }
-fn remote(value: Value) -> bool {
+const fn remote(value: Value) -> bool {
     matches!(
         value,
         Value::Remote | Value::RemoteObject(_) | Value::RemoteJson
