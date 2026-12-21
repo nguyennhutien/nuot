@@ -1,0 +1,37 @@
+name: Classify change
+
+on:
+    workflow_call:
+        outputs:
+            scope:
+                description: The checks needed for a full, docs, or metadata change.
+                value: ${{ jobs.classify.outputs.scope }}
+
+permissions:
+    contents: read
+
+jobs:
+    classify:
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        outputs:
+            scope: ${{ steps.scope.outputs.scope }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+              if: ${{ github.event_name == 'pull_request' }}
+              with:
+                  fetch-depth: 2
+                  persist-credentials: false
+            - name: Select checks
+              id: scope
+              env:
+                  EVENT: ${{ github.event_name }}
+                  BASE_SHA: ${{ github.event.pull_request.base.sha }}
+                  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+              run: |
+                  scope=full
+                  if [ "$EVENT" = pull_request ]; then
+                      scope="$(node scripts/pr-scope.mjs "$BASE_SHA" "$HEAD_SHA")"
+                  fi
+                  printf 'scope=%s\n' "$scope" >> "$GITHUB_OUTPUT"
+                  printf '### Check scope\n\n`%s`\n' "$scope" >> "$GITHUB_STEP_SUMMARY"
