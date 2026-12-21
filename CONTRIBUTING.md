@@ -24,7 +24,14 @@ The dispatch is a dry run until the repository variable `NPM_TRUSTED_PUBLISHING`
 
 For each existing package on npm, configure a GitHub Actions trusted publisher for `nguyennhutien/nuot`, workflow `npm-publish.yml`, environment `npm-publish`, with permission to publish. Restrict the environment to `main` and add a maintainer review if supported by the repository plan. Enable private vulnerability reporting before opening the repository to contributions.
 
-The CLI and each `@nuot/core-<platform>` package need separate npm ownership and trusted publishers. The platform names come from `src/scan/targets.json`. For each new package, an authenticated maintainer must first publish its dry-run tarball. Publish the bindings before the CLI. Enable `NPM_TRUSTED_PUBLISHING` once all packages are configured.
+The CLI and each `@nuot/core-<platform>` package need separate npm ownership and trusted publishers. The platform names come from `src/scan/targets.json`. npm accepts a trusted publisher only for a package that already exists, so a maintainer publishes the first version of a new package from the live release run:
+
+1. Keep the `publish` job of the live **npm publish** run waiting at the `npm-publish` environment review, and download that run's `npm-tarball` artifact. A dry-run tarball can differ from the live build, and the job then stops at the integrity check.
+2. Stage each missing native package from those files with `npm stage publish <absolute-path> --access public --ignore-scripts`, then approve it under **Staged Packages** on npm. Do not reject the only staged version of a new package, because npm then removes the package name. Versions staged this way have no GitHub provenance.
+3. When every native version's `dist.integrity` on npm matches its tarball, approve the deployment. The job skips the matching packages and publishes the CLI.
+4. Configure the trusted publisher of each new package shortly before its next release. npm drops a new configuration that has no successful publish within two days.
+
+Enable `NPM_TRUSTED_PUBLISHING` once all packages are configured.
 
 If an upload fails, rerun the failed publish job with the original artifacts. The job compares each tarball with the integrity value on npm and skips matching versions. If the contents differ, the job stops before any uploads. Check the release artifacts and version before trying again.
 
