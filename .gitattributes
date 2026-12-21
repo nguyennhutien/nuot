@@ -1,3 +1,4 @@
-# Keep the language breakdown focused on source and tests.
-/eslint.config.mjs linguist-detectable=false
-/eslint.redos.config.mjs linguist-detectable=false
+# Count product source with Linguist's default language detection.
+* -linguist-detectable
+/src/** !linguist-detectable
+/engine/src/** !linguist-detectable
