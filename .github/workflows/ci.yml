@@ -9,13 +9,20 @@ permissions:
     contents: read
 
 jobs:
+    pr-scope:
+        uses: ./.github/workflows/pr-scope.yml
+
     native:
+        needs: pr-scope
+        if: ${{ needs.pr-scope.outputs.scope == 'full' }}
         uses: ./.github/workflows/native.yml
 
     # The crate compiles three ways: the host for `cargo test`, the Node-API
     # binding (`--features native`) and the Wasm fallback. Each one compiles
     # code the others do not, so clippy runs on all three.
     rust:
+        needs: pr-scope
+        if: ${{ needs.pr-scope.outputs.scope == 'full' }}
         name: Rust (format, clippy, test)
         runs-on: ubuntu-latest
         timeout-minutes: 20
@@ -47,6 +54,8 @@ jobs:
     # engine/src/ ran in a test. Engine lines count from `cargo test` and from
     # the CLI tests against an instrumented binding (scripts/coverage-engine.sh).
     coverage:
+        needs: pr-scope
+        if: ${{ needs.pr-scope.outputs.scope == 'full' }}
         name: Coverage (changed lines)
         runs-on: ubuntu-latest
         timeout-minutes: 25
@@ -120,6 +129,7 @@ jobs:
     # Lefthook runs `cog verify` and Vale before a commit; a commit made with
     # hooks off still meets them here.
     conventions:
+        needs: pr-scope
         name: Commit messages and prose
         if: ${{ github.event_name == 'pull_request' }}
         runs-on: ubuntu-latest
@@ -154,7 +164,18 @@ jobs:
               env:
                   PR_TITLE: ${{ github.event.pull_request.title }}
               run: cog verify "$PR_TITLE"
+            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+              if: ${{ needs.pr-scope.outputs.scope == 'docs' }}
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+              if: ${{ needs.pr-scope.outputs.scope == 'docs' }}
+              with:
+                  node-version: "24.18.0"
+                  cache: pnpm
+            - name: Check Markdown style
+              if: ${{ needs.pr-scope.outputs.scope == 'docs' }}
+              run: pnpm install --frozen-lockfile --ignore-scripts && pnpm run lint:md
             - name: Install Vale 3.19.0, the version in .mise.toml
+              if: ${{ needs.pr-scope.outputs.scope != 'metadata' }}
               run: |
                   file=vale_3.19.0_Linux_64-bit.tar.gz
                   cd "$RUNNER_TEMP"
@@ -163,6 +184,7 @@ jobs:
                   tar -xzf "$file" vale
                   echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
             - name: Run Vale and summarize all findings
+              if: ${{ needs.pr-scope.outputs.scope != 'metadata' }}
               run: |
                   status=0
                   vale --output=JSON *.md .github > "$RUNNER_TEMP/vale.json" || status=$?
@@ -197,6 +219,8 @@ jobs:
                   exit "$status"
 
     verify:
+        needs: pr-scope
+        if: ${{ needs.pr-scope.outputs.scope == 'full' }}
         name: Verify (Node ${{ matrix.node }})
         runs-on: ubuntu-latest
         timeout-minutes: 15
@@ -221,7 +245,7 @@ jobs:
     # waiting on a name that no longer runs; this name does not change.
     ci-status:
         name: CI Status
-        needs: [verify, native, rust, coverage, conventions]
+        needs: [pr-scope, verify, native, rust, coverage, conventions]
         if: ${{ always() }}
         runs-on: ubuntu-latest
         timeout-minutes: 5
@@ -229,9 +253,13 @@ jobs:
             - name: Check the jobs it needs
               env:
                   RESULTS: ${{ toJson(needs) }}
+                  SCOPE: ${{ needs.pr-scope.outputs.scope }}
               run: |
                   echo "$RESULTS" | jq .
-                  # `conventions` runs on pull requests only and is skipped on `main`.
+                  case "$SCOPE" in
+                      full|docs|metadata) ;;
+                      *) echo "::error::CI did not get a valid check scope."; exit 1 ;;
+                  esac
                   if echo "$RESULTS" | jq -e 'to_entries[] | select(.value.result != "success" and .value.result != "skipped")' > /dev/null; then
                       echo "::error::A job CI Status needs did not succeed."
                       exit 1

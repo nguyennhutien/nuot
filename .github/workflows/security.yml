@@ -12,7 +12,12 @@ permissions:
     contents: read
 
 jobs:
+    pr-scope:
+        uses: ./.github/workflows/pr-scope.yml
+
     pnpm-audit:
+        needs: pr-scope
+        if: ${{ needs.pr-scope.outputs.scope == 'full' }}
         name: pnpm audit
         runs-on: ubuntu-latest
         timeout-minutes: 10
@@ -29,6 +34,8 @@ jobs:
     # The crates in engine/Cargo.lock ship inside the binding and the Wasm
     # module. Licenses, bans and sources change only with a pull request.
     cargo-deny:
+        needs: pr-scope
+        if: ${{ needs.pr-scope.outputs.scope == 'full' }}
         name: cargo deny
         runs-on: ubuntu-latest
         timeout-minutes: 10
@@ -45,6 +52,8 @@ jobs:
 
     # Advisories, like `pnpm audit`, can appear for a crate already on `main`.
     cargo-advisories:
+        needs: pr-scope
+        if: ${{ needs.pr-scope.outputs.scope == 'full' }}
         name: cargo deny advisories
         runs-on: ubuntu-latest
         timeout-minutes: 10
@@ -109,6 +118,8 @@ jobs:
                   GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
 
     semgrep:
+        needs: pr-scope
+        if: ${{ needs.pr-scope.outputs.scope == 'full' }}
         name: Semgrep
         runs-on: ubuntu-latest
         timeout-minutes: 15
@@ -134,7 +145,16 @@ jobs:
     security-status:
         name: Security Status
         needs:
-            [pnpm-audit, cargo-deny, cargo-advisories, codeql, dependency-review, gitleaks, semgrep]
+            [
+                pr-scope,
+                pnpm-audit,
+                cargo-deny,
+                cargo-advisories,
+                codeql,
+                dependency-review,
+                gitleaks,
+                semgrep,
+            ]
         if: ${{ always() }}
         runs-on: ubuntu-latest
         timeout-minutes: 5
@@ -143,8 +163,13 @@ jobs:
               env:
                   RESULTS: ${{ toJson(needs) }}
                   EVENT: ${{ github.event_name }}
+                  SCOPE: ${{ needs.pr-scope.outputs.scope }}
               run: |
                   echo "$RESULTS" | jq .
+                  case "$SCOPE" in
+                      full|docs|metadata) ;;
+                      *) echo "::error::Security did not get a valid check scope."; exit 1 ;;
+                  esac
                   if echo "$RESULTS" | jq -e --arg event "$EVENT" '
                       to_entries[]
                       | select(.value.result == "failure" or .value.result == "cancelled")
