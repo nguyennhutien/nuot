@@ -16,6 +16,21 @@ updates:
           production:
               dependency-type: production
               update-types: [minor, patch]
+    - package-ecosystem: cargo
+      directory: "/engine"
+      schedule:
+          interval: weekly
+      cooldown:
+          default-days: 7
+      ignore:
+          - dependency-name: "*"
+            update-types: [version-update:semver-major]
+      # The oxc crates are pinned to one exact version and build only together.
+      groups:
+          oxc:
+              patterns: ["oxc_*"]
+          napi:
+              patterns: ["napi*"]
     - package-ecosystem: github-actions
       directory: "/"
       schedule:

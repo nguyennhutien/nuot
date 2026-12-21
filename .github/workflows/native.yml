@@ -1,0 +1,59 @@
+name: Native packages
+
+on:
+    workflow_call:
+
+permissions:
+    contents: read
+
+jobs:
+    binding:
+        name: Test and pack ${{ matrix.key }}
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 20
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - { key: linux-x64-gnu, runner: ubuntu-22.04 }
+                    - { key: linux-x64-musl, runner: ubuntu-latest }
+                    - { key: darwin-x64, runner: macos-15-intel }
+                    - { key: darwin-arm64, runner: macos-15 }
+                    - { key: win32-x64-msvc, runner: windows-latest }
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+              with:
+                  node-version: "24.18.0"
+                  package-manager-cache: false
+            - name: Build and test on the host
+              if: matrix.key != 'linux-x64-musl'
+              shell: bash
+              run: |
+                  node scripts/build-engine.ts ${{ matrix.key }}
+                  node scripts/check-binding.ts dist/native
+                  npm pack ./dist/native --ignore-scripts
+            - name: Cross-compile and test on Alpine
+              if: matrix.key == 'linux-x64-musl'
+              env:
+                  CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+              run: |
+                  sudo apt-get update
+                  sudo apt-get install -y musl-tools
+                  rustup target add x86_64-unknown-linux-musl
+                  # Link Rust's musl unwinder instead of the host's glibc libgcc.
+                  unwind="$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-musl/lib/self-contained/libunwind.a"
+                  sudo ln -s "$unwind" /usr/lib/x86_64-linux-musl/libgcc_s.a
+                  node scripts/build-engine.ts linux-x64-musl
+                  dir=dist/native-linux-x64-musl
+                  readelf -d "$dir/index.node" | grep -F '[libc.so]'
+                  docker run --rm --network none -v "$PWD:/repo:ro" -w /repo node:24-alpine node scripts/check-binding.ts "$dir"
+                  npm pack "./$dir" --ignore-scripts
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+              with:
+                  name: binding-${{ matrix.key }}
+                  path: nuot-binding-${{ matrix.key }}-*.tgz
+                  if-no-files-found: error
+                  retention-days: 7

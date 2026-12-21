@@ -7,15 +7,19 @@
     "nuot": "./dist/cli.js"
   },
   "files": [
-    "dist"
+    "dist/cli.js",
+    "dist/config.js",
+    "dist/scan",
+    "dist/THIRD-PARTY.txt"
   ],
   "engines": {
     "node": "^22.18.0 || >=24"
   },
   "license": "MIT",
   "scripts": {
-    "test": "pnpm run build && node --test \"test/**/*.test.ts\"",
-    "coverage": "pnpm run build --sourceMap && node --eval \"require('node:fs').mkdirSync('coverage', { recursive: true })\" && pnpm run coverage:cli && pnpm run coverage:unit && node scripts/patch-coverage.ts --report=coverage/cli.lcov --report=coverage/unit.lcov",
+    "test": "pnpm run build && cargo test --locked --manifest-path engine/Cargo.toml && node --test \"test/**/*.test.ts\"",
+    "coverage": "pnpm run build --sourceMap && node --eval \"require('node:fs').mkdirSync('coverage', { recursive: true })\" && pnpm run coverage:cli && pnpm run coverage:unit && pnpm run coverage:rust && node scripts/patch-coverage.ts --report=coverage/cli.lcov --report=coverage/unit.lcov --report=coverage/rust.lcov --report=coverage/rust-native.lcov",
+    "coverage:rust": "bash scripts/coverage-engine.sh",
     "coverage:cli": "node --enable-source-maps --test --experimental-test-coverage --test-coverage-include=\"dist/**\" --test-coverage-include=\"src/**\" --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/cli.lcov \"test/*.test.ts\"",
     "coverage:unit": "node --test --experimental-test-coverage --test-coverage-include=\"src/**\" --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/unit.lcov \"test/unit/*.test.ts\"",
     "hooks:install": "lefthook install",
@@ -28,7 +32,7 @@
     "audit:security": "pnpm audit --audit-level high",
     "verify": "pnpm run lint && pnpm run typecheck && pnpm test && pnpm pack --dry-run",
     "verify:push": "pnpm run lint && pnpm run lint:prose && pnpm run typecheck && pnpm run coverage && pnpm pack --dry-run",
-    "build": "node --eval \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
+    "build": "node --eval \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && node scripts/build-engine.ts && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "prepack": "pnpm run build",
     "check:self": "pnpm run build && node dist/cli.js all"

@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import { execFileSync, type SpawnSyncReturns, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 import { fileURLToPath, URL } from "node:url";
+
+import { patternCases, patternIds } from "../scripts/pattern-cases.ts";
+import { hostKey } from "../src/scan/native.ts";
+import targets from "../src/scan/targets.json" with { type: "json" };
+import ambiguousTypeScript from "./ambiguous-typescript.json" with { type: "json" };
 
 const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 
@@ -25,15 +30,18 @@ function fixture(t: TestContext, settings: Record<string, unknown> = {}) {
     };
     write("nuot.json", JSON.stringify(settings));
     return {
+        root,
         git,
         write,
         commit: (...files: string[]) => {
             git("add", "--", ...files);
             git("commit", "-m", "fixture");
         },
-        run: (args: string[], cwd = root) =>
+        run: (args: string[], cwd = root, engine = process.env.NUOT_ENGINE) =>
             spawnSync(process.execPath, [cli, ...args], {
                 cwd: path.resolve(root, cwd),
+                env: { ...process.env, NUOT_ENGINE: engine },
+                maxBuffer: 4 * 1024 * 1024,
                 encoding: "utf8",
             }),
     };
@@ -320,4 +328,397 @@ test("no-empty-test-file is reported only on files named as test-case files", (t
         1,
         /tests\/added\.test\.ts:0:\d+ sonarjs\/no-empty-test-file/,
     );
+});
+
+test("Rust patterns run on a local checkout and compare with the Git base", (t) => {
+    const rule = "nuot/no-incomplete-html-tag-filter";
+    const { write, commit, run } = fixture(t, { rules: { [rule]: "error" } });
+    const line = "print('🌳'); const filter = /<script>/;\r\n";
+    write("src/page.ts", line);
+    commit("src/page.ts");
+    write("src/page.ts", `${line}const frame = /<iframe>/;\n`);
+    for (const extra of [["--patterns"], []]) {
+        const all = run(["all", ...extra]);
+        expect(all, 1, /page.ts:1:29 nuot\/no-incomplete-html-tag-filter/);
+        assert.match(all.stdout, /2 findings/);
+        const changed = run(["changed", "--base", "HEAD", ...extra]);
+        expect(changed, 1, /page.ts:2:15 nuot\/no-incomplete-html-tag-filter/);
+        assert.match(changed.stdout, /1 findings/);
+    }
+    write("src/page.ts", "const frame = /<iframe>/i;\n");
+    expect(run(["all", "--patterns"]), 0, /0 findings/);
+    write("src/page.ts", "const =");
+    expect(run(["all", "--patterns"]), 2, /page.ts/);
+});
+
+test("the native and Wasm engines agree with every regression case", (t) => {
+    const { write, run } = fixture(t, {
+        rules: Object.fromEntries(patternIds.map((id) => [`nuot/${id}`, "error"])),
+    });
+    const expected: string[] = [];
+    for (const { file, source, expected: ids } of patternCases) {
+        write(file, source);
+        for (const id of ids) expected.push(`${file} nuot/${id}`);
+    }
+    for (const flags of [["--patterns", "--review"], []]) {
+        const result = run(["all", ...flags], undefined, "wasm");
+        expect(result, 1, /files linted/);
+        assert.equal(result.stderr, "");
+        if (Object.hasOwn(targets, hostKey())) {
+            const native = run(["all", ...flags], undefined, "native");
+            expect(native, 1, /files linted/);
+            assert.equal(native.stderr, "");
+            assert.equal(native.stdout, result.stdout);
+        }
+        const observed = Array.from(
+            result.stdout.matchAll(/^(.+):\d+:\d+ (nuot\/\S+)/gm),
+            ([, file, rule]) => `${file} ${rule}`,
+        );
+        assert.deepEqual(observed.sort(), expected.sort());
+    }
+});
+
+test("patterns scale without loading configured plugins and honor file selection", (t) => {
+    const { write, run } = fixture(t, {
+        include: "lib/**/*.js",
+        exclude: ["lib/skip.js"],
+        plugins: { custom: "never-installed" },
+    });
+    write("lib/skip.js", "invalid [");
+    write("app.js", "const =");
+    write("lib/large.js", "print(/<script>/);\n".repeat(10000));
+    const result = run(["all", "--patterns"]);
+    expect(result, 1, /1 files linted, 10000 findings/);
+    assert.match(result.stdout, /large.js:10000:7 /);
+});
+
+const engines = Object.hasOwn(targets, hostKey()) ? ["native", "wasm"] : ["wasm"];
+
+// The parser can exhaust memory before a timeout. Limit the data segment,
+// leaving Node's virtual address space for Wasm and respecting lower limits.
+function parserLimits() {
+    const tool = "/usr/bin/prlimit";
+    if (process.platform !== "linux" || !existsSync(tool)) return [];
+    const inherited = Number(
+        execFileSync(tool, ["--data", "--noheadings", "--raw", "--output", "SOFT"]),
+    );
+    const cap = 1024 ** 3;
+    // The soft limit is always at most the hard limit. "unlimited" parses as NaN.
+    const data = Number.isFinite(inherited) ? Math.min(inherited, cap) : cap;
+    return [tool, `--data=${data}`, "--core=0", "--"];
+}
+
+for (const engine of engines) {
+    test(`the ${engine} engine bounds the cost of nested TypeScript comparisons`, () => {
+        // Each process loads one backend and measures scans after startup.
+        const probe = fileURLToPath(new URL("./parser-cost.mjs", import.meta.url));
+        const [command, ...args] = [...parserLimits(), process.execPath, probe];
+        const result = spawnSync(command, args, {
+            env: { ...process.env, NUOT_ENGINE: engine },
+            encoding: "utf8",
+            timeout: 10_000,
+        });
+        assert.ifError(result.error);
+        assert.equal(result.status, 0, result.stderr || String(result.signal));
+    });
+
+    test(`the ${engine} engine stops on ambiguous TypeScript syntax`, (t) => {
+        const { root, write } = fixture(t);
+        const [command, ...args] = [...parserLimits(), process.execPath, cli, "all", "--patterns"];
+        for (const [source, diagnostic] of [
+            [ambiguousTypeScript, "Invalid Unicode escape sequence"],
+            // The fuzz target consumes the first byte to select the .mts extension.
+            [ambiguousTypeScript.slice(1), "Invalid Unicode escape sequence"],
+            ["[a<(b = ".repeat(24), "Unexpected token"],
+        ]) {
+            write("bad.mts", source);
+            const result = spawnSync(command, args, {
+                cwd: root,
+                env: { ...process.env, NUOT_ENGINE: engine },
+                encoding: "utf8",
+                timeout: 2000,
+            });
+            assert.ifError(result.error);
+            assert.equal(result.status, 2, result.stderr || String(result.signal));
+            assert.equal(result.stdout, "");
+            assert.equal(result.stderr, `nuot: Cannot lint bad.mts: ${diagnostic}\n`);
+        }
+    });
+
+    test(`the ${engine} engine rejects early syntax errors in head and base`, (t) => {
+        const { write, run, commit } = fixture(t);
+        for (const source of ["break;", "const x = 1; const x = 2;"]) {
+            write("bad.js", source);
+            const result = run(["all", "--patterns"], undefined, engine);
+            assert.equal(result.status, 2, result.stdout);
+            assert.match(result.stderr, /Cannot lint bad\.js/);
+        }
+        commit("bad.js");
+        write("bad.js", "function send() {} const x = send();");
+        const result = run(["changed", "--base", "HEAD", "--patterns"], undefined, engine);
+        assert.equal(result.status, 2);
+        assert.match(result.stdout, /nuot\/no-void-result/);
+        assert.match(result.stderr, /Incomplete scan[\s\S]*Cannot lint bad\.js/);
+    });
+
+    test(`the ${engine} engine accepts JSX in JavaScript files`, (t) => {
+        const { write, run } = fixture(t, { rules: { "nuot/no-void-result": "error" } });
+        const extensions = ["js", "mjs", "cjs", "jsx", "tsx"];
+        for (const extension of extensions) {
+            write(
+                `view.${extension}`,
+                "const view = <main />; function send() {} const x = send();",
+            );
+        }
+        for (const args of [["all", "--patterns"], ["all"]]) {
+            const result = run(args, undefined, engine);
+            expect(result, 1, /5 files linted, 5 findings/);
+            assert.equal(result.stderr, "");
+            for (const extension of extensions) {
+                assert.ok(result.stdout.includes(`view.${extension}:1:53 nuot/no-void-result`));
+            }
+        }
+    });
+
+    test(`the ${engine} engine aligns BOM columns and hashbangs with ESLint`, (t) => {
+        const { write, run } = fixture(t, { rules: { "nuot/no-void-result": "error" } });
+        const source = "function send() {} const x = send();";
+        write("bom.ts", `\uFEFF${source}`);
+        write("hashbang.ts", `\uFEFF#!/usr/bin/env node\n${source}`);
+        for (const args of [["all", "--patterns"], ["all"]]) {
+            const result = run(args, undefined, engine);
+            expect(result, 1, /2 findings/);
+            assert.match(result.stdout, /bom\.ts:1:30 nuot\/no-void-result/);
+            assert.match(result.stdout, /hashbang\.ts:2:30 nuot\/no-void-result/);
+        }
+    });
+
+    test(`inline rules respect the resolved Nuot settings on ${engine}`, (t) => {
+        const rule = "nuot/no-void-result";
+        const { write, run } = fixture(t, {
+            overrides: [
+                { files: ["lib/**"], rules: { [rule]: "error" } },
+                { files: ["lib/skip.ts"], rules: { [rule]: "off" } },
+            ],
+        });
+        const inline = `/* eslint ${rule}: error */\n`;
+        const deep = `const x = ${"(".repeat(65)}a${")".repeat(65)};`;
+        write("other.ts", inline + deep);
+        write("lib/skip.ts", inline + deep);
+        const active = "function send() {} const value = send();";
+        write("lib/report.ts", active);
+        write("lib/quiet.ts", active + " // NOSONAR");
+        const result = run(["all"], undefined, engine);
+        expect(result, 1, /4 files linted, 1 findings/);
+        assert.match(result.stdout, /lib\/report\.ts:1:\d+ nuot\/no-void-result/);
+        assert.equal(result.stderr, "");
+        write("nuot.json", JSON.stringify({ include: "lib/{report,quiet}.ts" }));
+        const direct = run(["all", "--patterns"], undefined, engine);
+        expect(direct, 1, /2 files linted, 1 findings/);
+        assert.equal(direct.stderr, "");
+        assert.equal(result.stdout.split("\n")[0], direct.stdout.split("\n")[0]);
+    });
+
+    test(`the ${engine} engine limits parenthesis nesting before parsing`, (t) => {
+        const { write, run } = fixture(t);
+        const group = (depth: number) => `${"(".repeat(depth)}1${")".repeat(depth)}`;
+        const scan = (source: string) => {
+            write("deep.ts", source);
+            return run(["all", "--patterns"], undefined, engine);
+        };
+        expect(scan(`const x = ${group(64)};`), 0, /0 findings/);
+        expect(
+            scan(`// ${group(50000)}\n/* ${group(50000)} */ const x = '${group(50000)}';`),
+            0,
+            /0 findings/,
+        );
+        expect(scan("print(/[(]/);\n".repeat(100)), 0, /0 findings/);
+        const text = "(".repeat(65);
+        expect(scan(`const rx = /[${text}]/;`), 0, /0 findings/);
+        expect(scan(`const text = \`\${\`${text}\`}\`;`), 0, /0 findings/);
+        expect(scan(`const ratio = 1 / 2; const text = \`\n${text}\n\`;`), 0, /0 findings/);
+        expect(scan(`let n = 0; const above = n-->\`\n${text}\n\`.length;`), 0, /0 findings/);
+        write("view.tsx", `const view = <pre>${text}</pre>;`);
+        expect(run(["all", "--patterns"], undefined, engine), 0, /0 findings/);
+        for (const source of [
+            `const x = ${group(50000)};`,
+            `const x = ${group(65)};`,
+            `// comment\u2028const x = ${"( /* gap */ ".repeat(65)}1${")".repeat(65)};`,
+            `const rx = /[${text}]/;\nconst x = ${group(65)};`,
+        ]) {
+            const result = scan(source);
+            assert.equal(
+                result.status,
+                2,
+                result.stderr || result.error?.message || String(result.signal),
+            );
+            assert.equal(result.stdout, "");
+            assert.equal(
+                result.stderr,
+                "nuot: Cannot lint deep.ts: Source parenthesis nesting exceeds the limit\n",
+            );
+        }
+    });
+}
+
+for (const engine of engines) {
+    test(`the ${engine} engine counts object methods like function expressions`, (t) => {
+        const { write, run } = fixture(t);
+        const scan = (source: string) => {
+            write("deep.ts", source);
+            return run(["all", "--patterns"], undefined, engine);
+        };
+        const chain = (n: number) => `root${".v".repeat(n)}`;
+        const method = (head: string, n: number) =>
+            `const obj = { ${head} { return ${chain(n)} } };`;
+        const returns = (n: number) => `const obj = { m(): string${"[]".repeat(n)} { throw 0 } };`;
+        const accept = (source: string) => {
+            const result = scan(source);
+            assert.equal(result.status, 0, result.stderr || String(result.signal));
+            assert.equal(result.stdout, "nuot all --patterns: 1 files linted, 0 findings.\n");
+            assert.equal(result.stderr, "");
+        };
+        const reject = (source: string, kind = "Expression") => {
+            const result = scan(source);
+            assert.equal(result.status, 2, result.stderr || String(result.signal));
+            assert.equal(result.stdout, "");
+            assert.equal(
+                result.stderr,
+                `nuot: Cannot lint deep.ts: ${kind} nesting exceeds the limit\n`,
+            );
+        };
+        for (const head of ["m()", "get m()", "set m(x)", "m: function()"]) {
+            accept(method(head, 4992));
+            reject(method(head, 4993));
+        }
+        accept(returns(1248));
+        reject(returns(1249), "TypeScript type");
+        // The key belongs to the object, outside the method's function.
+        accept(method(`[${chain(4996)}]()`, 0));
+        reject(method(`[${chain(4997)}]()`, 0));
+        reject(`const obj = { m() {} }${".v".repeat(4997)};`);
+    });
+
+    test(`the ${engine} engine limits expression depth before binding`, (t) => {
+        const { write, run } = fixture(t);
+        const chain = (length: number) => `export const leaf = root${".next".repeat(length)};`;
+        const scan = (source: string) => {
+            write("deep.mjs", source);
+            return run(["all", "--patterns"], undefined, engine);
+        };
+        expect(scan(chain(5000)), 0, /0 findings/);
+        expect(scan(`/* ${chain(50000)} */ const text = '${chain(50000)}';`), 0, /0 findings/);
+        for (const source of [
+            chain(5001),
+            chain(50000),
+            chain(200000),
+            `root${"[0]".repeat(5000)};`,
+            `root${"[0]().x".repeat(20000)};`,
+        ]) {
+            const result = scan(source);
+            assert.equal(result.status, 2, result.stderr);
+            assert.equal(result.stdout, "");
+            assert.equal(
+                result.stderr,
+                "nuot: Cannot lint deep.mjs: Expression nesting exceeds the limit\n",
+            );
+        }
+    });
+}
+
+for (const engine of engines) {
+    test(`the ${engine} engine limits array type depth before binding`, (t) => {
+        const { write, run } = fixture(t);
+        const scan = (depth: number) => {
+            write("deep.ts", `type T = string${"[]".repeat(depth)};`);
+            return run(["all", "--patterns"], undefined, engine);
+        };
+        expect(scan(3), 0, /0 findings/);
+        expect(scan(1250), 0, /0 findings/);
+        for (const depth of [200000, 50000, 1251]) {
+            const result = scan(depth);
+            assert.equal(
+                result.status,
+                2,
+                result.stderr || result.error?.message || String(result.signal),
+            );
+            assert.equal(result.stdout, "");
+            assert.equal(
+                result.stderr,
+                "nuot: Cannot lint deep.ts: TypeScript type nesting exceeds the limit\n",
+            );
+        }
+    });
+}
+
+for (const engine of engines) {
+    test(`changed keeps ${engine} head findings when the base cannot be parsed`, (t) => {
+        const { write, commit, run } = fixture(t);
+        const args = ["changed", "--patterns", "--base", "HEAD"];
+        write("web/fix.mjs", "export const broken = (;");
+        commit("web/fix.mjs");
+        write("web/fix.mjs", "export const ok = true;");
+        expect(run(args, "web", engine), 0, /0 findings/);
+
+        write("web/fix.mjs", "emit('<script>' + JSON.stringify(data));");
+        const result = run(args, "web", engine);
+        assert.equal(result.status, 2);
+        assert.match(result.stdout, /^web\/fix.mjs:1:\d+ nuot\/no-unsafe-code-interpolation /);
+        assert.doesNotMatch(result.stdout, /files linted/);
+        assert.match(result.stderr, /Incomplete scan.*base/);
+        assert.match(result.stderr, /Cannot lint web\/fix.mjs: Unexpected token/);
+    });
+}
+
+test("changed keeps ESLint findings when the base cannot be parsed", (t) => {
+    const { write, commit, run } = fixture(t, { complexityLimit: 2 });
+    write("fix.ts", "const broken = (;");
+    commit("fix.ts");
+    write("fix.ts", complex(3));
+    const result = run(["changed", "--base", "HEAD"]);
+    assert.equal(result.status, 2);
+    assert.match(result.stdout, /Cognitive Complexity from 3/);
+    assert.match(result.stderr, /Incomplete scan.*base/);
+    assert.match(result.stderr, /Cannot lint fix.ts/);
+});
+
+test("reviews are optional and do not fail the pattern scan", (t) => {
+    const { write, commit, run } = fixture(t, {
+        include: "{scripts,tests}/**/*.ts",
+        exclude: ["tests/ignored.ts"],
+    });
+    const note = "emit('export default ' + JSON.stringify(data));";
+    const check = "emit('<script>' + JSON.stringify(data));";
+    write("tests/ignored.ts", check);
+    write("src/ignored.ts", check);
+    write("scripts/lib.ts", note);
+    commit("scripts/lib.ts");
+    write("tests/page.ts", note);
+    expect(run(["all", "--patterns"]), 0, /2 files linted, 0 findings\./);
+    expect(run(["all", "--patterns", "--review"]), 0, /2 files linted, 0 findings, 2 for review/);
+    const changed = run(["changed", "--patterns", "--review", "--base", "HEAD"]);
+    expect(changed, 0, /tests\/page.ts:1:\d+ nuot\/review-generated-json/);
+    assert.match(changed.stdout, /0 findings, 1 for review/);
+    write("scripts/lib.ts", check);
+    const mixed = run(["all", "--patterns", "--review"]);
+    expect(mixed, 1, /scripts\/lib.ts:1:\d+ nuot\/no-unsafe-code-interpolation/);
+    assert.match(mixed.stdout, /1 findings, 1 for review/);
+    expect(run(["all", "--review"]), 2, /--review requires --patterns/);
+});
+
+test("changed compares the source line after each JavaScript line ending", (t) => {
+    const rule = "nuot/no-incomplete-html-tag-filter";
+    const { write, commit, run } = fixture(t, { rules: { [rule]: "error" } });
+    const source = (name: string) =>
+        ["\r", "\u2028", "\u2029"]
+            .map((end, i) => `${end}const ${name}${i} = /<script>/;`)
+            .join("");
+    write("page.ts", source("old"));
+    commit("page.ts");
+    write("page.ts", source("new"));
+    for (const extra of [["--patterns"], []]) {
+        const result = run(["changed", "--base", "HEAD", ...extra]);
+        expect(result, 1, /3 findings/);
+        for (const line of [2, 3, 4]) assert.ok(result.stdout.includes(`page.ts:${line}:`));
+    }
 });

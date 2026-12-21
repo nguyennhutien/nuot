@@ -114,6 +114,8 @@ async function oracleFindings(root: string) {
     for (const result of await eslint.lintFiles(["."])) {
         const file = path.relative(root, result.filePath).split(path.sep).join("/");
         for (const m of result.messages) {
+            // Only the first line of the marker fixture uses ECMAScript whitespace.
+            if (file === "src/markers.ts" && m.line === 1) continue;
             lines.push(`${file}:${m.line}:${m.column} ${m.ruleId} ${m.message}`);
         }
     }
@@ -167,7 +169,14 @@ for (const seed of [1, 2, 3, 4, 5]) {
         t.after(() => rmSync(root, { recursive: true, force: true }));
         execFileSync("git", ["-C", root, "init", "-b", "main"], { stdio: "pipe" });
         writeFileSync(path.join(root, "nuot.json"), JSON.stringify(settings));
-        for (const [file, source] of Object.entries(corpus(seed))) {
+        const files = corpus(seed);
+        if (seed === 1) {
+            files["src/markers.ts"] = [
+                "export const hidden = x - x; //\uFEFFNOSONAR",
+                "export const visible = y - y; //\u0085NOSONAR",
+            ].join("\n");
+        }
+        for (const [file, source] of Object.entries(files)) {
             mkdirSync(path.join(root, path.dirname(file)), { recursive: true });
             writeFileSync(path.join(root, file), source);
         }

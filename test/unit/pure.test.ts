@@ -6,8 +6,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { Linter } from "eslint";
-import { addedLines, patchCoverage, readLcov } from "../../scripts/patch-coverage.ts";
-import { newFindings, testCaseRules } from "../../src/scan/lint/linter.ts";
+import { addedLines, measuredFile, patchCoverage, readLcov } from "../../scripts/patch-coverage.ts";
+import { newFindings } from "../../src/scan/lint/findings.ts";
+import { testCaseRules } from "../../src/scan/lint/linter.ts";
 import { arrayCallbackArityFrom } from "../../src/scan/lint/rules/array-callback-arity.ts";
 import { changedRanges } from "../../src/scan/repository.ts";
 
@@ -134,6 +135,27 @@ test("patch coverage counts changed lines a test ran and skips lines with no cod
             { file: "src/never-loaded.ts", measured: 2, missed: [1, 2] },
         ],
     );
+});
+
+test("patch coverage measures TypeScript sources and the engine's Rust sources", () => {
+    for (const file of [
+        "src/cli.ts",
+        "src/scan/lint/linter.ts",
+        "engine/src/lib.rs",
+        "engine/src/native.rs",
+    ]) {
+        assert.equal(measuredFile(file), true, file);
+    }
+    // wasm.rs compiles only for wasm32, where llvm-cov has no profiler runtime.
+    for (const file of [
+        "engine/src/wasm.rs",
+        "engine/tests/regression.rs",
+        "engine/build.rs",
+        "scripts/build-engine.ts",
+        "src/scan/targets.json",
+    ]) {
+        assert.equal(measuredFile(file), false, file);
+    }
 });
 
 test("testCaseRules lists every SonarJS rule that needs a test-case file", () => {

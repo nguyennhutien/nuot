@@ -2,7 +2,9 @@
 import { parseArgs } from "node:util";
 import { runScan } from "./scan/run.ts";
 
-const usage = `Usage: nuot <changed|all> [--config <file>] [--base <ref>]
+const usage = `Usage: nuot <changed|all> [--patterns [--review]] [--config <file>] [--base <ref>]
+  --patterns  Run only the six Rust pattern checks.
+  --review    Also show context-dependent matches without failing the pattern scan.
   changed   Report new findings relative to the merge base (default target: origin/main).
   all       Report all findings in the configured source scope.`;
 
@@ -13,6 +15,8 @@ function argumentsForScan() {
     } = parseArgs({
         allowPositionals: true,
         options: {
+            patterns: { type: "boolean" },
+            review: { type: "boolean" },
             config: { type: "string" },
             base: { type: "string" },
             help: { type: "boolean", short: "h" },
@@ -25,7 +29,15 @@ function argumentsForScan() {
     if ((mode !== "changed" && mode !== "all") || extra || (mode === "all" && values.base)) {
         throw new Error(usage);
     }
-    return { cwd: process.cwd(), mode, configFile: values.config, baseRef: values.base } as const;
+    if (values.review && !values.patterns) throw new Error("--review requires --patterns");
+    return {
+        review: values.review,
+        cwd: process.cwd(),
+        mode,
+        patternsOnly: values.patterns,
+        configFile: values.config,
+        baseRef: values.base,
+    } as const;
 }
 
 try {
