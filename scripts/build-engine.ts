@@ -48,7 +48,7 @@ function buildNative(key: string) {
     copyFileSync(path.join(dir, lib), path.join(out, "index.node"));
     const { version, license, repository } = JSON.parse(readFileSync("package.json", "utf8"));
     const binding = {
-        name: `@nuot/binding-${key}`,
+        name: `@nuot/core-${key}`,
         version,
         license,
         repository,

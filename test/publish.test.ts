@@ -10,7 +10,7 @@ import targets from "../src/scan/targets.json" with { type: "json" };
 test("a partial publish resumes from verified tarballs and publishes the CLI last", async (t) => {
     const root = mkdtempSync(path.join(tmpdir(), "nuot-publish-"));
     t.after(() => rmSync(root, { recursive: true, force: true }));
-    const names = [...Object.keys(targets).map((key) => `binding-${key}`), "cli"];
+    const names = [...Object.keys(targets).map((key) => `core-${key}`), "cli"];
     const files = names.map((name) => path.join(root, `nuot-${name}-1.2.3.tgz`));
     for (const file of files) writeFileSync(file, path.basename(file));
     const published: string[] = [];

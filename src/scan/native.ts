@@ -23,7 +23,7 @@ const require = createRequire(import.meta.url);
 
 export function loadNative(key: string): Analyze {
     if (!Object.hasOwn(targets, key)) throw new Error(`Unsupported native platform ${key}`);
-    const name = `@nuot/binding-${key}`;
+    const name = `@nuot/core-${key}`;
     const local = path.resolve(import.meta.dirname, "../../dist/native/package.json");
     const manifest = existsSync(local) ? local : require.resolve(`${name}/package.json`);
     const pkg = JSON.parse(readFileSync(manifest, "utf8"));

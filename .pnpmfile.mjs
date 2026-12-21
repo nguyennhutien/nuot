@@ -6,7 +6,7 @@ export const hooks = {
     beforePacking(pkg) {
         if (pkg.name !== "@nuot/cli") return pkg;
         pkg.optionalDependencies = Object.fromEntries(
-            Object.keys(targets).map((key) => [`@nuot/binding-${key}`, pkg.version]),
+            Object.keys(targets).map((key) => [`@nuot/core-${key}`, pkg.version]),
         );
         return pkg;
     },
