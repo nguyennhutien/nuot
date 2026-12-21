@@ -23,10 +23,19 @@ function checkGrowth(file, depth, makeScan) {
     const shallow = makeScan(depth);
     const deep = makeScan(depth * 2);
     shallow();
-    const baseline = cost(shallow);
-    const ratio = cost(deep) / baseline;
+    deep();
+    // The process clock can include CPU from other Node threads. Take the
+    // median of paired samples and reverse the order in the middle pair.
+    const firstBaseline = cost(shallow);
+    const first = cost(deep) / firstBaseline;
+    const second = cost(deep) / cost(shallow);
+    const thirdBaseline = cost(shallow);
+    const third = cost(deep) / thirdBaseline;
+    const ratios = [first, second, third];
+    const [, ratio] = [...ratios].sort((a, b) => a - b);
     // Retrying the rest of the input at every '<' costs hundreds of times more.
-    const result = `${file} took ${ratio.toFixed(2)}x the CPU at twice the depth`;
+    const samples = ratios.map((sample) => sample.toFixed(2)).join(", ");
+    const result = `${file} took ${ratio.toFixed(2)}x the CPU at twice the depth (samples: ${samples})`;
     assert.ok(ratio < 8, result);
     console.log(result);
 }
