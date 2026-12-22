@@ -16,6 +16,23 @@ Open a pull request against `main` and describe the behavior that changes and ho
 
 Report sensitive issues using the [security policy](SECURITY.md). Follow the [code of conduct](CODE_OF_CONDUCT.md) in project discussions.
 
+## Fuzzing the pattern engine
+
+ClusterFuzzLite runs for five minutes on pull requests that change the engine, fuzz setup or seed files. The weekly run has a 30-minute budget. The first byte of each input selects a file extension. The target scans the remaining bytes twice and checks that both results agree, including syntax errors.
+
+To run the same seeds locally on Linux, start at the repository root with Python 3 and rustup installed.
+
+```sh
+rustup toolchain install nightly-2026-12-20 --profile minimal
+cargo install cargo-fuzz --locked
+python3 .clusterfuzzlite/seeds.py engine/fuzz/scan_seed_corpus.zip
+python3 -m zipfile -e engine/fuzz/scan_seed_corpus.zip engine/fuzz/corpus/scan
+cd engine
+cargo +nightly-2026-12-20 fuzz run scan -- -max_total_time=60
+```
+
+To replay a saved input from `engine/`, run `cargo +nightly-2026-12-20 fuzz run scan <file>`. Add a regression test for the source and its file extension. Keep generated inputs and build files out of Git.
+
 ## Releasing
 
 Releases come from the Conventional Commit subjects on `main`. The **Release** workflow keeps a release PR open with the next version and its `CHANGELOG.md` section. Merging that PR tags `v<version>`, creates the GitHub release, and dispatches **npm publish** with that version. The run checks the dependency audit, verifies the CLI, and tests each platform package, then installs and checks the packed CLI on Linux with both engines.
