@@ -6,11 +6,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { Linter } from "eslint";
+import { clearGitHookEnvironment } from "../../scripts/git-fixtures.ts";
 import { addedLines, measuredFile, patchCoverage, readLcov } from "../../scripts/patch-coverage.ts";
 import { newFindings } from "../../src/scan/lint/findings.ts";
 import { testCaseRules } from "../../src/scan/lint/linter.ts";
 import { arrayCallbackArityFrom } from "../../src/scan/lint/rules/array-callback-arity.ts";
 import { changedRanges } from "../../src/scan/repository.ts";
+
+clearGitHookEnvironment();
 
 type Finding = Parameters<typeof newFindings>[0][number];
 
@@ -57,6 +60,7 @@ test("changedRanges reads added lines and treats an untracked file as new", (t) 
     const git = (...args: string[]) =>
         execFileSync("git", ["-C", root, ...args], { stdio: "pipe" });
     git("init", "-b", "main");
+    git("config", "commit.gpgsign", "false");
     git(
         "-c",
         "user.name=Nuot Test",

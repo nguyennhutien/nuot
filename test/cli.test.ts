@@ -5,11 +5,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 import { fileURLToPath, URL } from "node:url";
-
+import { clearGitHookEnvironment } from "../scripts/git-fixtures.ts";
 import { patternCases, patternIds } from "../scripts/pattern-cases.ts";
 import { hostKey } from "../src/scan/native.ts";
 import targets from "../src/scan/targets.json" with { type: "json" };
 import ambiguousTypeScript from "./ambiguous-typescript.json" with { type: "json" };
+
+clearGitHookEnvironment();
 
 const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 
