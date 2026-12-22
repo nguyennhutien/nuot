@@ -71,7 +71,7 @@ jobs:
                   cache: pnpm
             - name: Install the toolchain in rust-toolchain.toml
               run: rustup toolchain install
-            - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+            - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
               with:
                   tool: cargo-llvm-cov@0.9.2
             - run: pnpm install --frozen-lockfile --ignore-scripts
@@ -122,7 +122,7 @@ jobs:
                   name: rust
             - name: SonarCloud scan
               if: ${{ !cancelled() && steps.tokens.outputs.sonar == 'true' }}
-              uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+              uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
               env:
                   SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
