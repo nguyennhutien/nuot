@@ -18,6 +18,13 @@ fuzz_target!(|data: &[u8]| {
     };
     // The CLI reads UTF-8 and substitutes invalid byte sequences.
     let source = String::from_utf8_lossy(rest);
-    let file = FILES[usize::from(pick) % FILES.len()];
+    // Bit 3 selects declaration mode for the three TypeScript extensions
+    // that support it. Existing .mts (0x75) and .tsx (0x07) seeds stay valid.
+    let file = match pick % 16 {
+        12 => "a.d.ts",
+        13 => "a.d.mts",
+        14 => "a.d.cts",
+        _ => FILES[usize::from(pick) % FILES.len()],
+    };
     assert_eq!(scan(file, &source), scan(file, &source));
 });
