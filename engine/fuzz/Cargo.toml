@@ -1,0 +1,27 @@
+# cargo-fuzz harness for the engine. Its own workspace: libfuzzer-sys needs a
+# nightly toolchain and sanitizer flags that the engine's build must not see.
+[package]
+name = "nuot-patterns-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+nuot-patterns = { path = ".." }
+
+[[bin]]
+name = "scan"
+path = "fuzz_targets/scan.rs"
+test = false
+doc = false
+bench = false
+
+[profile.release]
+debug = 1
+
+[workspace]

@@ -11,3 +11,8 @@ coverage/
 /.claude/
 
 /engine/target/
+/engine/fuzz/target/
+/engine/fuzz/artifacts/
+/engine/fuzz/corpus/
+/engine/fuzz/coverage/
+/engine/fuzz/scan_seed_corpus.zip

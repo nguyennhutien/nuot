@@ -9,6 +9,7 @@ import { clearGitHookEnvironment } from "../scripts/git-fixtures.ts";
 import { patternCases, patternIds } from "../scripts/pattern-cases.ts";
 import { hostKey } from "../src/scan/native.ts";
 import targets from "../src/scan/targets.json" with { type: "json" };
+import ambiguousTsx from "./ambiguous-tsx.json" with { type: "json" };
 import ambiguousTypeScript from "./ambiguous-typescript.json" with { type: "json" };
 
 clearGitHookEnvironment();
@@ -425,15 +426,17 @@ for (const engine of engines) {
     });
 
     test(`the ${engine} engine stops on ambiguous TypeScript syntax`, (t) => {
-        const { root, write } = fixture(t);
         const [command, ...args] = [...parserLimits(), process.execPath, cli, "all", "--patterns"];
-        for (const [source, diagnostic] of [
-            [ambiguousTypeScript, "Invalid Unicode escape sequence"],
+        const invalidEscape = "Invalid Unicode escape sequence";
+        for (const [file, source, diagnostic] of [
+            ["bad.mts", ambiguousTypeScript, invalidEscape],
             // The fuzz target consumes the first byte to select the .mts extension.
-            [ambiguousTypeScript.slice(1), "Invalid Unicode escape sequence"],
-            ["[a<(b = ".repeat(24), "Unexpected token"],
+            ["bad.mts", ambiguousTypeScript.slice(1), invalidEscape],
+            ["bad.mts", "[a<(b = ".repeat(24), "Unexpected token"],
+            ["bad.tsx", ambiguousTsx, invalidEscape],
         ]) {
-            write("bad.mts", source);
+            const { root, write } = fixture(t);
+            write(file, source);
             const result = spawnSync(command, args, {
                 cwd: root,
                 env: { ...process.env, NUOT_ENGINE: engine },
@@ -443,7 +446,7 @@ for (const engine of engines) {
             assert.ifError(result.error);
             assert.equal(result.status, 2, result.stderr || String(result.signal));
             assert.equal(result.stdout, "");
-            assert.equal(result.stderr, `nuot: Cannot lint bad.mts: ${diagnostic}\n`);
+            assert.equal(result.stderr, `nuot: Cannot lint ${file}: ${diagnostic}\n`);
         }
     });
 
