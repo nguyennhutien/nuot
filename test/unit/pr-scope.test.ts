@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { devNull, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -26,6 +26,8 @@ function fixture(t: TestContext, initial = initialAttrs, metadataPath = ".gitatt
                 "user.email=test@example.invalid",
                 "-c",
                 "commit.gpgSign=false",
+                "-c",
+                `core.hooksPath=${devNull}`,
                 ...args,
             ],
             { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },

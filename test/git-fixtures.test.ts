@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { devNull, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { clearGitHookEnvironment } from "../scripts/git-fixtures.ts";
@@ -22,6 +22,7 @@ test("Git fixtures leave the calling worktree's refs, index and config intact", 
     git("config", "user.name", "Caller");
     git("config", "user.email", "caller@example.invalid");
     git("config", "commit.gpgsign", "false");
+    git("config", "core.hooksPath", devNull);
     git("commit", "--allow-empty", "-m", "base");
     git("worktree", "add", "-b", "topic", tree);
     writeFileSync(join(tree, "staged.txt"), "staged\n");
@@ -45,6 +46,7 @@ test("Git fixtures leave the calling worktree's refs, index and config intact", 
             "test/unit/pure.test.ts",
         ],
         {
+            cwd: new URL("../", import.meta.url),
             encoding: "utf8",
             env: {
                 ...process.env,
@@ -58,5 +60,9 @@ test("Git fixtures leave the calling worktree's refs, index and config intact", 
     );
     assert.deepEqual(snapshot(), before);
     assert.equal(run.status, 0, run.stdout + run.stderr);
-    assert.match(run.stdout, /# pass 2\b/);
+    assert.match(run.stdout, /^ok \d+ - reviews are optional and do not fail the pattern scan$/m);
+    assert.match(
+        run.stdout,
+        /^ok \d+ - changedRanges reads added lines and treats an untracked file as new$/m,
+    );
 });

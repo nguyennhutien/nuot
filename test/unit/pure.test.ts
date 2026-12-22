@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
+import { devNull, tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { Linter } from "eslint";
@@ -61,6 +61,7 @@ test("changedRanges reads added lines and treats an untracked file as new", (t) 
         execFileSync("git", ["-C", root, ...args], { stdio: "pipe" });
     git("init", "-b", "main");
     git("config", "commit.gpgsign", "false");
+    git("config", "core.hooksPath", devNull);
     git(
         "-c",
         "user.name=Nuot Test",
