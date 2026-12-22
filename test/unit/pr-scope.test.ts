@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { devNull, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { clearGitHookEnvironment } from "../../scripts/git-fixtures.ts";
+
+clearGitHookEnvironment();
 
 const probe = fileURLToPath(new URL("../../scripts/pr-scope.mjs", import.meta.url));
 const initialAttrs = "/eslint.config.mjs linguist-detectable=false\n";
@@ -13,14 +16,6 @@ const productAttrs = "* -linguist-detectable\n/src/** !linguist-detectable\n";
 function fixture(t: TestContext, initial = initialAttrs, metadataPath = ".gitattributes") {
     const root = mkdtempSync(join(tmpdir(), "nuot-scope-"));
     t.after(() => rmSync(root, { recursive: true, force: true }));
-    const env = { ...process.env };
-    for (const name of execFileSync("git", ["rev-parse", "--local-env-vars"], {
-        encoding: "utf8",
-    })
-        .trim()
-        .split("\n")) {
-        delete env[name];
-    }
     const git = (...args: string[]) =>
         execFileSync(
             "git",
@@ -31,9 +26,11 @@ function fixture(t: TestContext, initial = initialAttrs, metadataPath = ".gitatt
                 "user.email=test@example.invalid",
                 "-c",
                 "commit.gpgSign=false",
+                "-c",
+                `core.hooksPath=${devNull}`,
                 ...args,
             ],
-            { cwd: root, encoding: "utf8", env, stdio: ["ignore", "pipe", "pipe"] },
+            { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
         ).trim();
     const write = (file: string, text: string) => {
         const path = join(root, file);
@@ -67,7 +64,6 @@ function fixture(t: TestContext, initial = initialAttrs, metadataPath = ".gitatt
         return execFileSync(process.execPath, [probe, validateParents ? base : head, head], {
             cwd,
             encoding: "utf8",
-            env,
         }).trim();
     }
     return { write, root, git, mergeAndClassify };

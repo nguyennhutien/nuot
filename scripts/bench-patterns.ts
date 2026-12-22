@@ -9,7 +9,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
+import { clearGitHookEnvironment } from "./git-fixtures.ts";
 import { patternCases } from "./pattern-cases.ts";
+
+clearGitHookEnvironment();
 
 const root = mkdtempSync(path.join(tmpdir(), "nuot-bench-"));
 const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));

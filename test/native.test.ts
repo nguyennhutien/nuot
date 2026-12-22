@@ -13,9 +13,12 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
+import { clearGitHookEnvironment } from "../scripts/git-fixtures.ts";
 import { licenses } from "../scripts/licenses.ts";
 import { hostKey } from "../src/scan/native.ts";
 import targets from "../src/scan/targets.json" with { type: "json" };
+
+clearGitHookEnvironment();
 
 test("the native binding rejects a non-string source and remains usable", (t) => {
     if (!Object.hasOwn(targets, hostKey())) return t.skip("No native binding for this platform");

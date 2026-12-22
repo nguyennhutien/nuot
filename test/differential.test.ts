@@ -13,6 +13,9 @@ import { fileURLToPath, URL } from "node:url";
 import parser from "@typescript-eslint/parser";
 import { ESLint } from "eslint";
 import sonarjs from "eslint-plugin-sonarjs";
+import { clearGitHookEnvironment } from "../scripts/git-fixtures.ts";
+
+clearGitHookEnvironment();
 
 const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const require = createRequire(import.meta.url);
