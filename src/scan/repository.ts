@@ -32,17 +32,44 @@ export function mergeBase(root: string, ref: string) {
     }
 }
 
+function changedFiles(root: string, base: string, renames: Map<string, string>) {
+    const fields = git(root, [
+        "diff",
+        "--name-status",
+        "-z",
+        "--find-renames",
+        "--diff-filter=AMRT",
+        base,
+        "--",
+    ]).split("\0");
+    const files: string[] = [];
+    // Each status has one path, except R<score> which has the old and new paths.
+    for (let i = 0; i < fields.length - 1; ) {
+        const status = fields[i++];
+        const old = status.startsWith("R") ? fields[i++] : null;
+        const file = fields[i++];
+        if (old) renames.set(file, old);
+        files.push(file);
+    }
+    return files;
+}
+
 export function filesAtHead(root: string, base: string | null) {
-    const args = base
-        ? ["diff", "--name-only", "-z", "--no-renames", "--diff-filter=ACMT", base, "--"]
-        : ["ls-files", "-z", "--cached"];
-    const changed = git(root, args).split("\0");
+    const renames = new Map<string, string>();
+    const changed = base
+        ? changedFiles(root, base, renames)
+        : git(root, ["ls-files", "-z", "--cached"]).split("\0");
     const untracked = git(root, ["ls-files", "-z", "--others", "--exclude-standard"]).split("\0");
-    return [...new Set([...changed, ...untracked])]
+    const files = [...new Set([...changed, ...untracked])]
         .filter(
             (file) => file && lstatSync(path.join(root, file), { throwIfNoEntry: false })?.isFile(),
         )
         .sort();
+    // An untracked file can reappear at the source of a staged rename.
+    // Only the destination inherits the original file's findings.
+    const sources = new Set(renames.values());
+    const basePath = (file: string) => (sources.has(file) ? null : (renames.get(file) ?? file));
+    return { files, basePath };
 }
 
 export function baselineReader(root: string, base: string) {

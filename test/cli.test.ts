@@ -81,6 +81,18 @@ test("all reports existing complexity and changed ratchets from the merge base",
     expect(run(["changed", "--base", "target"], "web"), 1, /Cognitive Complexity from 3/);
 });
 
+test("changed ratchets complexity across a committed rename from a nested workspace", (t) => {
+    const { git, write, commit, run } = fixture(t, { complexityLimit: 2 });
+    write("web/old name.ts", complex(4));
+    commit("web/old name.ts");
+    git("mv", "web/old name.ts", "web/new name.ts");
+    commit("web/new name.ts");
+    const args = ["changed", "--base", "HEAD~1"];
+    expect(run(args, "web"), 0, /1 files linted, 0 findings/);
+    write("web/new name.ts", complex(5));
+    expect(run(args, "web"), 1, /web\/new name.ts:1:.*Cognitive Complexity from 5/);
+});
+
 test("changed reports a new clone across source roots and ignores it once in the base", (t) => {
     const { write, commit, run } = fixture(t, { minLines: 6, minTokens: 30 });
     const block =
@@ -657,6 +669,26 @@ for (const engine of engines) {
 }
 
 for (const engine of engines) {
+    test(`changed compares a renamed file with its original on ${engine}`, (t) => {
+        const { git, write, commit, run } = fixture(t);
+        const scan = () => run(["changed", "--patterns", "--base", "HEAD"], undefined, engine);
+        const original = "emit('<script>' + JSON.stringify(originalData));\n";
+        write("before.ts", original);
+        commit("before.ts");
+        git("config", "diff.renames", "false");
+        git("mv", "before.ts", "after.ts");
+        expect(scan(), 0, /1 files linted, 0 findings/);
+        write("after.ts", `${original}emit('<script>' + JSON.stringify(more));\n`);
+        const result = scan();
+        expect(result, 1, /after\.ts:2:\d+ nuot\/no-unsafe-code-interpolation /);
+        assert.match(result.stdout, /1 files linted, 1 findings/);
+
+        write("before.ts", original);
+        const recreated = scan();
+        expect(recreated, 1, /before\.ts:1:\d+ nuot\/no-unsafe-code-interpolation /);
+        assert.match(recreated.stdout, /2 files linted, 2 findings/);
+    });
+
     test(`changed keeps ${engine} head findings when the base cannot be parsed`, (t) => {
         const { write, commit, run } = fixture(t);
         const args = ["changed", "--patterns", "--base", "HEAD"];
@@ -674,6 +706,14 @@ for (const engine of engines) {
         assert.match(result.stderr, /Cannot lint web\/fix.mjs: Unexpected token/);
     });
 }
+
+test("changed reports findings on a rename into the scan scope", (t) => {
+    const { git, write, commit, run } = fixture(t, { exclude: ["ignored.ts"] });
+    write("ignored.ts", "emit('<script>' + JSON.stringify(data));");
+    commit("ignored.ts");
+    git("mv", "ignored.ts", "visible.ts");
+    expect(run(["changed", "--patterns", "--base", "HEAD"]), 1, /visible\.ts:1:.*nuot\//);
+});
 
 test("changed keeps ESLint findings when the base cannot be parsed", (t) => {
     const { write, commit, run } = fixture(t, { complexityLimit: 2 });

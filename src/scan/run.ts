@@ -28,10 +28,18 @@ interface ScanScope {
     config: ScanConfig;
     base: string | null;
     files: string[];
+    basePath: (file: string) => string | null;
+}
+
+function inScope(file: string, config: ScanConfig) {
+    return (
+        path.matchesGlob(file, config.include) &&
+        !config.exclude.some((glob) => path.matchesGlob(file, glob))
+    );
 }
 
 async function reportFindings(
-    { root, config, base, files }: ScanScope,
+    { root, config, base, files, basePath }: ScanScope,
     { cwd, patternsOnly, review }: ScanOptions,
 ) {
     const baseline = base ? baselineReader(root, base) : null;
@@ -55,7 +63,8 @@ async function reportFindings(
         if (head.length === 0) continue;
         let findings = head;
         try {
-            const original = baseline?.(file);
+            const previous = basePath(file);
+            const original = previous && inScope(previous, config) ? baseline?.(previous) : null;
             if (original != null) {
                 findings = newFindings(head, await check(file, original), config.complexityMode);
             }
@@ -76,12 +85,10 @@ export async function runScan(options: ScanOptions) {
     const root = repositoryRoot(cwd);
     const config = readConfig(root, configFile);
     const base = mode === "changed" ? mergeBase(root, baseRef ?? config.base) : null;
-    const files = filesAtHead(root, base).filter(
-        (file) =>
-            path.matchesGlob(file, config.include) &&
-            !config.exclude.some((glob) => path.matchesGlob(file, glob)),
-    );
-    const { diagnostics, reviews } = await reportFindings({ root, config, base, files }, options);
+    const { files: candidates, basePath } = filesAtHead(root, base);
+    const files = candidates.filter((file) => inScope(file, config));
+    const scope = { root, config, base, files, basePath };
+    const { diagnostics, reviews } = await reportFindings(scope, options);
     const clones = patternsOnly
         ? []
         : (await import("./duplication.ts")).duplication(root, config, base, files);
