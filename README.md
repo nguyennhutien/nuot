@@ -19,7 +19,9 @@ nuot changed --base origin/main
 nuot all
 ```
 
-`changed` compares the working tree, including staged and untracked source files, with the merge base of the target ref and HEAD. It reports new findings and complexity increases above the limit. An existing violation can stay at the same score or improve. A moved or rewritten declaration may be reported as new because lint findings are matched by file, rule and the source line at the diagnostic. Duplication is compared using jscpd's Git baseline support, so an unchanged file can be the source of a new copy.
+`changed` compares the working tree, including staged and untracked source files, with the merge base of the target ref and HEAD. It reports new findings and complexity increases above the limit. An existing violation can stay at the same score or improve.
+
+When Git detects a rename and both paths are in scope, Nuot reads the original file at its old path and checks both versions with the rules for the new path. If Git sees an added file, all its findings are new. Moving a declaration between files or rewriting its diagnostic line can also make an existing finding appear new. Duplication uses jscpd's Git baseline, so an unchanged file can be the source of a new copy.
 
 `all` reports existing findings as well. Both commands use the Git root for source paths, including when invoked from a nested workspace. They exit 0 for a clean run, 1 for findings and 2 when the scan could not finish. A missing merge base exits 2. If `changed` finds issues in a file but cannot check its base copy, it prints all findings for the working copy, explains why it could not tell which are new, and exits 2.
 
