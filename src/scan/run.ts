@@ -28,7 +28,7 @@ interface ScanScope {
     config: ScanConfig;
     base: string | null;
     files: string[];
-    renames: Map<string, string>;
+    basePath: (file: string) => string | null;
 }
 
 function inScope(file: string, config: ScanConfig) {
@@ -39,7 +39,7 @@ function inScope(file: string, config: ScanConfig) {
 }
 
 async function reportFindings(
-    { root, config, base, files, renames }: ScanScope,
+    { root, config, base, files, basePath }: ScanScope,
     { cwd, patternsOnly, review }: ScanOptions,
 ) {
     const baseline = base ? baselineReader(root, base) : null;
@@ -63,8 +63,8 @@ async function reportFindings(
         if (head.length === 0) continue;
         let findings = head;
         try {
-            const previous = renames.get(file) ?? file;
-            const original = inScope(previous, config) ? baseline?.(previous) : null;
+            const previous = basePath(file);
+            const original = previous && inScope(previous, config) ? baseline?.(previous) : null;
             if (original != null) {
                 findings = newFindings(head, await check(file, original), config.complexityMode);
             }
@@ -85,9 +85,9 @@ export async function runScan(options: ScanOptions) {
     const root = repositoryRoot(cwd);
     const config = readConfig(root, configFile);
     const base = mode === "changed" ? mergeBase(root, baseRef ?? config.base) : null;
-    const { files: candidates, renames } = filesAtHead(root, base);
+    const { files: candidates, basePath } = filesAtHead(root, base);
     const files = candidates.filter((file) => inScope(file, config));
-    const scope = { root, config, base, files, renames };
+    const scope = { root, config, base, files, basePath };
     const { diagnostics, reviews } = await reportFindings(scope, options);
     const clones = patternsOnly
         ? []

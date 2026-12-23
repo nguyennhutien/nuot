@@ -4,14 +4,14 @@ import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { devNull, tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { type TestContext, test } from "node:test";
 import { Linter } from "eslint";
 import { clearGitHookEnvironment } from "../../scripts/git-fixtures.ts";
 import { addedLines, measuredFile, patchCoverage, readLcov } from "../../scripts/patch-coverage.ts";
 import { newFindings } from "../../src/scan/lint/findings.ts";
 import { testCaseRules } from "../../src/scan/lint/linter.ts";
 import { arrayCallbackArityFrom } from "../../src/scan/lint/rules/array-callback-arity.ts";
-import { changedRanges } from "../../src/scan/repository.ts";
+import { changedRanges, filesAtHead } from "../../src/scan/repository.ts";
 
 clearGitHookEnvironment();
 
@@ -54,7 +54,7 @@ test("each base finding absorbs one identical head finding", () => {
     assert.equal(newFindings([complexity(8), complexity(8)], scores).length, 2);
 });
 
-test("changedRanges reads added lines and treats an untracked file as new", (t) => {
+function gitFixture(t: TestContext) {
     const root = mkdtempSync(path.join(tmpdir(), "nuot-unit-"));
     t.after(() => rmSync(root, { recursive: true, force: true }));
     const git = (...args: string[]) =>
@@ -72,6 +72,38 @@ test("changedRanges reads added lines and treats an untracked file as new", (t) 
         "-m",
         "base",
     );
+    return { root, git };
+}
+
+test("filesAtHead matches each rename once alongside other changes", (t) => {
+    const { root, git } = gitFixture(t);
+    writeFileSync(path.join(root, "old name.ts"), "original");
+    writeFileSync(path.join(root, "edit.ts"), "before");
+    git("add", "old name.ts", "edit.ts");
+    git(
+        "-c",
+        "user.name=Nuot Test",
+        "-c",
+        "user.email=test@example.invalid",
+        "commit",
+        "-m",
+        "files",
+    );
+    git("mv", "old name.ts", "new name.ts");
+    writeFileSync(path.join(root, "old name.ts"), "recreated");
+    writeFileSync(path.join(root, "edit.ts"), "after");
+    writeFileSync(path.join(root, "z.ts"), "added");
+    git("add", "z.ts");
+    const { files, basePath } = filesAtHead(root, "HEAD");
+    assert.deepEqual(files, ["edit.ts", "new name.ts", "old name.ts", "z.ts"]);
+    assert.equal(basePath("edit.ts"), "edit.ts");
+    assert.equal(basePath("new name.ts"), "old name.ts");
+    assert.equal(basePath("old name.ts"), null);
+    assert.deepEqual(filesAtHead(root, null).files, files);
+});
+
+test("changedRanges reads added lines and treats an untracked file as new", (t) => {
+    const { root, git } = gitFixture(t);
     const lines = (count: number) => Array.from({ length: count }, (_, i) => `line ${i + 1}`);
     writeFileSync(path.join(root, "a.ts"), `${lines(6).join("\n")}\n`);
     git("add", "a.ts");

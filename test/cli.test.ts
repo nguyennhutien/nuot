@@ -679,6 +679,11 @@ for (const engine of engines) {
         const result = scan();
         expect(result, 1, /after\.ts:2:\d+ nuot\/no-unsafe-code-interpolation /);
         assert.match(result.stdout, /1 files linted, 1 findings/);
+
+        write("before.ts", original);
+        const recreated = scan();
+        expect(recreated, 1, /before\.ts:1:\d+ nuot\/no-unsafe-code-interpolation /);
+        assert.match(recreated.stdout, /2 files linted, 2 findings/);
     });
 
     test(`changed keeps ${engine} head findings when the base cannot be parsed`, (t) => {

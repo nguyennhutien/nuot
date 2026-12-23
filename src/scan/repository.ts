@@ -65,7 +65,11 @@ export function filesAtHead(root: string, base: string | null) {
             (file) => file && lstatSync(path.join(root, file), { throwIfNoEntry: false })?.isFile(),
         )
         .sort();
-    return { files, renames };
+    // An untracked file can reappear at the source of a staged rename.
+    // Only the destination inherits the original file's findings.
+    const sources = new Set(renames.values());
+    const basePath = (file: string) => (sources.has(file) ? null : (renames.get(file) ?? file));
+    return { files, basePath };
 }
 
 export function baselineReader(root: string, base: string) {
