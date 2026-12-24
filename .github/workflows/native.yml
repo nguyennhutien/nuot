@@ -49,7 +49,7 @@ jobs:
                   node scripts/build-engine.ts linux-x64-musl
                   dir=dist/native-linux-x64-musl
                   readelf -d "$dir/index.node" | grep -F '[libc.so]'
-                  docker run --rm --network none -v "$PWD:/repo:ro" -w /repo node:24-alpine node scripts/check-binding.ts "$dir"
+                  docker run --rm --network none -v "$PWD:/repo:ro" -w /repo node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f node scripts/check-binding.ts "$dir"
                   npm pack "./$dir" --ignore-scripts
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
               with:
