@@ -33,7 +33,7 @@ function checkGrowth(file, depth, makeScan) {
     const third = cost(deep) / thirdBaseline;
     const ratios = [first, second, third];
     const [, ratio] = [...ratios].sort((a, b) => a - b);
-    // Retrying the rest of the input at every '<' costs hundreds of times more.
+    // Retrying the rest of the input at every level can cost hundreds of times more.
     const samples = ratios.map((sample) => sample.toFixed(2)).join(", ");
     const result = `${file} took ${ratio.toFixed(2)}x the CPU at twice the depth (samples: ${samples})`;
     assert.ok(ratio < 8, result);
@@ -59,4 +59,10 @@ for (const file of ["nested.ts", "nested.tsx"]) {
 checkGrowth("nested.mts", 6, (depth) => {
     const source = "t<({[".repeat(depth);
     return () => assert.throws(() => patterns("nested.mts", source), /Unexpected token/);
+});
+
+// An unclosed async call can be retried as an arrow at every level.
+checkGrowth("async.ts", 7, (depth) => {
+    const source = `x = ${"async (() => (await = ".repeat(depth)}1;`;
+    return () => assert.throws(() => patterns("async.ts", source), /Unclosed parenthesis/);
 });
