@@ -45,7 +45,7 @@ In regular lint mode, Nuot uses the rules enabled for each path before it runs t
 
 Both engines check expression depth before resolving names. A standalone chain such as `root.next.next` can contain up to 5,000 static property accesses. Enclosing expressions count toward the same limit. Calls and computed properties reach it sooner. If a file exceeds the limit, Nuot names it and exits 2.
 
-Before parsing, both engines check for runs of more than 64 opening parentheses, including runs separated by whitespace or comments. This check covers source where the scanner can distinguish code from literal text.
+For source longer than 64 bytes, both engines run two checks before parsing. They flag runs of more than 64 opening parentheses, even with whitespace or comments between them. They also report unclosed parentheses in nested `async` calls early to avoid repeated parsing. These checks cover source where the scanner can distinguish code from literal text.
 
 TypeScript types use the same depth budget as expressions. With `--patterns`, a standalone array type such as `type T = string[][]` can contain up to 1,250 array layers. The regular lint scan parses TypeScript with ESLint first and can report a parser error sooner.
 

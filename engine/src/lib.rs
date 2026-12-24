@@ -34,7 +34,7 @@ type Hit = (u32, &'static str, &'static str);
 ///
 /// # Errors
 ///
-/// Returns the first parser or binder diagnostic, an unsupported file
+/// Returns a source check, parser or binder error, an unsupported file
 /// extension, or nesting deeper than the engine's budget.
 pub fn scan(file: &str, source: &str) -> Result<Vec<Finding>, String> {
     let kind = SourceType::from_path(file).map_err(|_| "Unsupported file type")?;

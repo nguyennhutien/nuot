@@ -55,6 +55,12 @@ function expect(result: SpawnSyncReturns<string>, status: number, output: RegExp
     assert.match(result.stdout + result.stderr, output);
 }
 
+function expectCleanPatterns(result: SpawnSyncReturns<string>, files: number) {
+    assert.equal(result.status, 0, result.stderr || String(result.signal));
+    assert.equal(result.stdout, `nuot all --patterns: ${files} files linted, 0 findings.\n`);
+    assert.equal(result.stderr, "");
+}
+
 const complex = (count: number) =>
     "export function calc(x: number) {\n" +
     Array.from({ length: count }, (_, index) => `  if (x === ${index}) return ${index};\n`).join(
@@ -423,8 +429,20 @@ function parserLimits() {
     return [tool, `--data=${data}`, "--core=0", "--"];
 }
 
+function runParserCli(root: string, engine: string) {
+    const [command, ...args] = [...parserLimits(), process.execPath, cli, "all", "--patterns"];
+    const result = spawnSync(command, args, {
+        cwd: root,
+        env: { ...process.env, NUOT_ENGINE: engine },
+        encoding: "utf8",
+        timeout: 2000,
+    });
+    assert.ifError(result.error);
+    return result;
+}
+
 for (const engine of engines) {
-    test(`the ${engine} engine bounds the cost of nested TypeScript comparisons`, () => {
+    test(`the ${engine} engine bounds the cost of nested TypeScript expressions`, () => {
         // Each process loads one backend and measures scans after startup.
         const probe = fileURLToPath(new URL("./parser-cost.mjs", import.meta.url));
         const [command, ...args] = [...parserLimits(), process.execPath, probe];
@@ -438,7 +456,6 @@ for (const engine of engines) {
     });
 
     test(`the ${engine} engine stops on ambiguous TypeScript syntax`, (t) => {
-        const [command, ...args] = [...parserLimits(), process.execPath, cli, "all", "--patterns"];
         const invalidEscape = "Invalid Unicode escape sequence";
         for (const [file, source, diagnostic] of [
             ["bad.mts", ambiguousTypeScript, invalidEscape],
@@ -446,20 +463,36 @@ for (const engine of engines) {
             ["bad.mts", ambiguousTypeScript.slice(1), invalidEscape],
             ["bad.mts", "[a<(b = ".repeat(24), "Unexpected token"],
             ["bad.tsx", ambiguousTsx, invalidEscape],
+            ["async.ts", `x = ${"async (() => (await = ".repeat(18)}1;`, "Unclosed parenthesis"],
+            [
+                "async.js",
+                `x = ${"async /**/ (() => (await = /* )) */ ".repeat(14)}1;`,
+                "Unclosed parenthesis",
+            ],
+            [
+                "other.ts",
+                'const = ; foo( "async (" /* async ( */ // async ('.padEnd(80),
+                "Unexpected token",
+            ],
+            ["other.ts", "const = ; notasync(πasync(".padEnd(80), "Unexpected token"],
         ]) {
             const { root, write } = fixture(t);
             write(file, source);
-            const result = spawnSync(command, args, {
-                cwd: root,
-                env: { ...process.env, NUOT_ENGINE: engine },
-                encoding: "utf8",
-                timeout: 2000,
-            });
-            assert.ifError(result.error);
+            const result = runParserCli(root, engine);
             assert.equal(result.status, 2, result.stderr || String(result.signal));
             assert.equal(result.stdout, "");
             assert.equal(result.stderr, `nuot: Cannot lint ${file}: ${diagnostic}\n`);
         }
+    });
+
+    test(`the ${engine} engine checks the innermost call in balanced async expressions`, (t) => {
+        const { root, write } = fixture(t);
+        const prefix = `x = ${"async (() => (await = ".repeat(18)}`;
+        write("nested.ts", `function send() {}\n${prefix}send()${"))".repeat(18)};`);
+        const result = runParserCli(root, engine);
+        expect(result, 1, /1 files linted, 1 findings/);
+        assert.ok(result.stdout.includes(`nested.ts:2:${prefix.length + 1} nuot/no-void-result`));
+        assert.equal(result.stderr, "");
     });
 
     test(`the ${engine} engine rejects early syntax errors in head and base`, (t) => {
@@ -543,20 +576,20 @@ for (const engine of engines) {
             write("deep.ts", source);
             return run(["all", "--patterns"], undefined, engine);
         };
-        expect(scan(`const x = ${group(64)};`), 0, /0 findings/);
-        expect(
-            scan(`// ${group(50000)}\n/* ${group(50000)} */ const x = '${group(50000)}';`),
-            0,
-            /0 findings/,
-        );
-        expect(scan("print(/[(]/);\n".repeat(100)), 0, /0 findings/);
+        const accept = (source: string) => expectCleanPatterns(scan(source), 1);
+        accept(`const x = ${group(64)};`);
+        accept(`// ${group(50000)}\n/* ${group(50000)} */ const x = '${group(50000)}';`);
+        accept("print(/[(]/);\n".repeat(100));
+        accept("async(/[(]/);\n".repeat(10));
+        accept("async(\n  /[(]/\n);\n".repeat(10));
+        accept("async('(', /* ( */ 1);\n".repeat(10));
         const text = "(".repeat(65);
-        expect(scan(`const rx = /[${text}]/;`), 0, /0 findings/);
-        expect(scan(`const text = \`\${\`${text}\`}\`;`), 0, /0 findings/);
-        expect(scan(`const ratio = 1 / 2; const text = \`\n${text}\n\`;`), 0, /0 findings/);
-        expect(scan(`let n = 0; const above = n-->\`\n${text}\n\`.length;`), 0, /0 findings/);
-        write("view.tsx", `const view = <pre>${text}</pre>;`);
-        expect(run(["all", "--patterns"], undefined, engine), 0, /0 findings/);
+        accept(`const rx = /[${text}]/;`);
+        accept(`const text = \`\${\`${text}\`}\`;`);
+        accept(`const ratio = 1 / 2; const text = \`\n${text}\n\`;`);
+        accept(`let n = 0; const above = n-->\`\n${text}\n\`.length;`);
+        write("view.tsx", `const view = async(<pre>${text}</pre>);`);
+        expectCleanPatterns(run(["all", "--patterns"], undefined, engine), 2);
         for (const source of [
             `const x = ${group(50000)};`,
             `const x = ${group(65)};`,
@@ -589,12 +622,7 @@ for (const engine of engines) {
         const method = (head: string, n: number) =>
             `const obj = { ${head} { return ${chain(n)} } };`;
         const returns = (n: number) => `const obj = { m(): string${"[]".repeat(n)} { throw 0 } };`;
-        const accept = (source: string) => {
-            const result = scan(source);
-            assert.equal(result.status, 0, result.stderr || String(result.signal));
-            assert.equal(result.stdout, "nuot all --patterns: 1 files linted, 0 findings.\n");
-            assert.equal(result.stderr, "");
-        };
+        const accept = (source: string) => expectCleanPatterns(scan(source), 1);
         const reject = (source: string, kind = "Expression") => {
             const result = scan(source);
             assert.equal(result.status, 2, result.stderr || String(result.signal));

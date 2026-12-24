@@ -8,9 +8,8 @@ use oxc_span::{GetSpan, SourceType};
 
 const MAX_OPEN_PARENS: usize = 64;
 
-/// Bound runs of opening parentheses before Oxc recurses into them. Counting
-/// only consecutive openers (with trivia between them) avoids accumulating
-/// parentheses from unrelated expressions across a file.
+/// Bound consecutive openers and catch unclosed parentheses before Oxc
+/// repeatedly tries to parse nested async calls as arrow parameters.
 pub fn check_source(source: &str, kind: SourceType) -> Result<(), String> {
     if source.len() <= MAX_OPEN_PARENS {
         return Ok(());
@@ -20,25 +19,42 @@ pub fn check_source(source: &str, kind: SourceType) -> Result<(), String> {
         skip_line(&mut chars);
     }
     let mut open = 0;
+    // Keep the depth from the outermost possible async call. Comments
+    // and whitespace can separate the identifier from its opening '('.
+    let mut after_async = false;
+    let mut async_depth = 0_usize;
     while let Some(ch) = chars.next() {
         match ch {
             '(' => {
+                if after_async || async_depth > 0 {
+                    async_depth += 1;
+                }
                 open += 1;
                 if open > MAX_OPEN_PARENS {
                     return Err("Source parenthesis nesting exceeds the limit".into());
                 }
             }
-            '/' if chars.next_if_eq(&'/').is_some() => skip_line(&mut chars),
+            ')' => {
+                async_depth = async_depth.saturating_sub(1);
+                open = 0;
+            }
+            '/' if chars.next_if_eq(&'/').is_some() => {
+                skip_line(&mut chars);
+                continue;
+            }
             '/' if chars.next_if_eq(&'*').is_some() => {
                 while let Some(c) = chars.next() {
                     if c == '*' && chars.next_if_eq(&'/').is_some() {
                         break;
                     }
                 }
+                continue;
             }
             // A slash may open a regex literal. Resume at the next line only
             // if the skipped text cannot also start a multiline construct.
             '/' => {
+                // The skipped text could close any pending calls.
+                async_depth = 0;
                 let boundary = chars
                     .find(|&c| line_end(c) || matches!(c, '\'' | '"' | '`' | '\\' | '*' | '<'));
                 if boundary.is_some_and(|c| !line_end(c)) {
@@ -48,8 +64,8 @@ pub fn check_source(source: &str, kind: SourceType) -> Result<(), String> {
             }
             // JSX can switch to text across lines. HTML comment markers
             // can also be ordinary operators, so don't skip their lines.
-            '<' if kind.is_jsx() || chars.clone().take(3).eq("!--".chars()) => break,
-            '-' if chars.clone().take(2).eq("->".chars()) => break,
+            '<' if kind.is_jsx() || chars.clone().take(3).eq("!--".chars()) => return Ok(()),
+            '-' if chars.clone().take(2).eq("->".chars()) => return Ok(()),
             '\'' | '"' | '`' => {
                 while let Some(c) = chars.next() {
                     if c == ch {
@@ -66,11 +82,35 @@ pub fn check_source(source: &str, kind: SourceType) -> Result<(), String> {
                 }
                 open = 0;
             }
-            c if c.is_whitespace() || c == '\u{feff}' => {}
+            c if c.is_whitespace() || c == '\u{feff}' => continue,
+            c if word_char(c) => {
+                after_async = c == 'a'
+                    && chars
+                        .clone()
+                        .take_while(|&c| word_char(c))
+                        .eq("sync".chars());
+                while chars.next_if(|&c| word_char(c)).is_some() {}
+                open = 0;
+                continue;
+            }
             _ => open = 0,
         }
+        after_async = false;
+    }
+    if async_depth > 0 {
+        return Err("Unclosed parenthesis".into());
     }
     Ok(())
+}
+
+const fn word_char(c: char) -> bool {
+    // Keep possible Unicode identifier parts together. Only ASCII
+    // punctuation or whitespace can separate a word from `async`.
+    if c.is_ascii() {
+        c.is_ascii_alphanumeric() || matches!(c, '_' | '$')
+    } else {
+        !c.is_whitespace() && c != '\u{feff}'
+    }
 }
 
 fn skip_line(chars: &mut impl Iterator<Item = char>) {
