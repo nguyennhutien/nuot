@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.1.2](https://github.com/nguyennhutien/nuot/compare/v0.1.1...v0.1.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **engine:** bound parsing of unclosed `async` calls ([3a64bca](https://github.com/nguyennhutien/nuot/commit/3a64bca28ff190d48deffa47862b54cf6cca28b7a074fd79d204db97ae80be93))
+* **engine:** stop reparsing unclosed calls to `async` ([#22](https://github.com/nguyennhutien/nuot/issues/22)) ([3a64bca](https://github.com/nguyennhutien/nuot/commit/3a64bca28ff190d48deffa47862b54cf6cca28b7a074fd79d204db97ae80be93))
+* **scan:** keep existing findings out of `nuot changed` after a rename ([#20](https://github.com/nguyennhutien/nuot/issues/20)) ([d870fc5](https://github.com/nguyennhutien/nuot/commit/d870fc574d295556ccaec6a72e9589e557604121ad187c3d646243b14f04e0f2))
+
 ## [0.1.1](https://github.com/nguyennhutien/nuot/compare/v0.1.0...v0.1.1) (2026-12-21)
 
 
