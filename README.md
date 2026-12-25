@@ -118,6 +118,8 @@ Put `nuot.json` at the Git root, or pass `--config <file>`. A top-level key Nuot
 
 The default scope covers JavaScript and TypeScript, including JSX and TSX. Dependencies, Git metadata and `dist` directories are excluded. Rule options follow ESLint's flat-config syntax under `rules`. Nuot builds its own ESLint config with the SonarJS and Unicorn plugins, and uses the SonarJS complexity rule for scoring. A comment that starts with `NOSONAR`, such as `// NOSONAR: kept for compatibility`, suppresses lint findings on the line where the comment starts. The word inside a string does not. SonarJS (LGPL-3.0-only) and Unicorn (MIT) are peer dependencies. Declare both alongside Nuot in the consuming workspace, so Nuot runs the plugin versions your project already uses. Nuot supports SonarJS 4.2.3 and Unicorn 74 or later. Unicorn loads ESLint from that workspace and needs ESLint 10.4 or later there.
 
+Each finding names its [Sonar rule](https://rules.sonarsource.com/) when there is one, with the ESLint rule in brackets, as in `typescript:S1764 (sonarjs/no-identical-expressions)`. The prefix is `typescript` or `javascript`, after the language of the file. Nuot reads the keys from the installed SonarJS plugin. A rule without a key is printed by its ESLint name.
+
 Only rules Nuot switched on are reported. An `eslint-disable` comment that names a rule from a plugin Nuot has not loaded is ignored, not reported.
 
 `sonarjs/no-empty-test-file` is reported only on a file named as a test-case file: `.test`, `.spec` or `.cy` before the extension, as in `login.test.ts`. SonarQube applies the same limit, so a helper or a fixture in a test folder is not reported, whichever setting switches the rule on.

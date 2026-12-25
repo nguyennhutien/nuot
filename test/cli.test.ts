@@ -145,6 +145,26 @@ test("a key nuot does not know in the config stops the scan", (t) => {
     expect(run(["all", "--patterns"]), 2, /nuot\.json: unknown key "constructor"/);
 });
 
+test("a finding names its Sonar key for the language of the file", (t) => {
+    const { write, run } = fixture(t, {
+        rules: { "sonarjs/no-identical-expressions": "error", "nuot/no-void-result": "error" },
+    });
+    const source =
+        "function log() {}\nexport const same = (a) => a - a;\nexport const b = log();\n";
+    write("src/a.ts", source);
+    write("src/b.js", source);
+    const { stdout } = run(["all"]);
+    assert.match(
+        stdout,
+        /^src\/a\.ts:2:\d+ typescript:S1764 \(sonarjs\/no-identical-expressions\) /m,
+    );
+    assert.match(
+        stdout,
+        /^src\/b\.js:2:\d+ javascript:S1764 \(sonarjs\/no-identical-expressions\) /m,
+    );
+    assert.match(stdout, /^src\/a\.ts:3:\d+ nuot\/no-void-result /m);
+});
+
 test("a directive for a rule nuot does not load is not a finding", (t) => {
     const { write, commit, run } = fixture(t);
     const source =
@@ -217,9 +237,18 @@ test("overrides set rules and duplication for the files they match", (t) => {
     write("tests/copy.ts", block);
     const result = run(["all"]);
     expect(result, 1, /3 findings, 0 clones/);
-    assert.match(result.stdout, /^src\/a\.ts:1:\d+ sonarjs\/cognitive-complexity/m);
-    assert.match(result.stdout, /^src\/a\.ts:\d+:\d+ sonarjs\/no-redundant-boolean/m);
-    assert.match(result.stdout, /^tests\/a\.ts:\d+:\d+ sonarjs\/no-identical-expressions/m);
+    assert.match(
+        result.stdout,
+        /^src\/a\.ts:1:\d+ typescript:S3776 \(sonarjs\/cognitive-complexity\)/m,
+    );
+    assert.match(
+        result.stdout,
+        /^src\/a\.ts:\d+:\d+ typescript:S1125 \(sonarjs\/no-redundant-boolean\)/m,
+    );
+    assert.match(
+        result.stdout,
+        /^tests\/a\.ts:\d+:\d+ typescript:S1764 \(sonarjs\/no-identical-expressions\)/m,
+    );
     write("nuot.json", JSON.stringify({ overrides: [{ files: "tests/**" }] }));
     expect(run(["all"]), 2, /overrides\[0\]\.files must be a non-empty array of globs/);
     write("nuot.json", JSON.stringify({ overrides: [{ files: ["a"], rules: [] }] }));
@@ -244,8 +273,14 @@ test("NOSONAR suppresses a finding from a comment only", (t) => {
     );
     const result = run(["all"]);
     expect(result, 1, /2 findings/);
-    assert.match(result.stdout, /src\/a\.ts:1:\d+ sonarjs\/cognitive-complexity/);
-    assert.match(result.stdout, /src\/a\.ts:16:\d+ sonarjs\/cognitive-complexity/);
+    assert.match(
+        result.stdout,
+        /src\/a\.ts:1:\d+ typescript:S3776 \(sonarjs\/cognitive-complexity\)/,
+    );
+    assert.match(
+        result.stdout,
+        /src\/a\.ts:16:\d+ typescript:S3776 \(sonarjs\/cognitive-complexity\)/,
+    );
 });
 
 test("typed callback check reports arity hazards on arrays and skips safe callbacks", (t) => {
@@ -355,7 +390,7 @@ test("no-empty-test-file is reported only on files named as test-case files", (t
     expect(
         run(["changed", "--base", "HEAD"]),
         1,
-        /tests\/added\.test\.ts:0:\d+ sonarjs\/no-empty-test-file/,
+        /tests\/added\.test\.ts:0:\d+ typescript:S2187 \(sonarjs\/no-empty-test-file\)/,
     );
 });
 

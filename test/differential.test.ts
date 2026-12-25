@@ -38,6 +38,14 @@ const settings = {
 /** Where the SonarJS README says to switch `no-empty-test-file` on; nuot does it by itself. */
 const testCaseFiles = "**/*.{test,spec,cy}.{js,ts}";
 
+/** A finding as nuot names it, with the Sonar key read from the plugin's own link. */
+function label(file: string, ruleId: string) {
+    const { rules } = sonarjs as ESLint.Plugin;
+    const url = rules?.[ruleId.replace("sonarjs/", "")]?.meta?.docs?.url;
+    const language = file.endsWith(".ts") ? "typescript" : "javascript";
+    return `${language}:${/S\d+/.exec(url ?? "")?.[0]} (${ruleId})`;
+}
+
 /** A small seeded generator, so a failure names the seed that reproduces it. */
 function random(seed: number) {
     let state = seed >>> 0;
@@ -119,7 +127,7 @@ async function oracleFindings(root: string) {
         for (const m of result.messages) {
             // Only the first line of the marker fixture uses ECMAScript whitespace.
             if (file === "src/markers.ts" && m.line === 1) continue;
-            lines.push(`${file}:${m.line}:${m.column} ${m.ruleId} ${m.message}`);
+            lines.push(`${file}:${m.line}:${m.column} ${label(file, m.ruleId ?? "")} ${m.message}`);
         }
     }
     return lines.sort();

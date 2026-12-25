@@ -19,8 +19,24 @@ async function configuredLinter(root: string, config: ScanConfig, cwd: string) {
     const { createLinter, lint, verifyTyped } = await import("./lint/linter.ts");
     const linter = createLinter(root, config, await loadPlugins(cwd, config.plugins));
     if (config.typed) await verifyTyped(linter, config.typed.canaryFile);
+    const { sonarKeys } = await import("./lint/sonar-keys.ts");
+    const keys = sonarKeys();
 
-    return (file: string, source: string) => lint(linter, file, source);
+    return {
+        check: (file: string, source: string) => lint(linter, file, source),
+        /** The Sonar key with the rule in brackets, or the rule alone when it has no key. */
+        label(file: string, rule: string) {
+            const key = keys.key(file, rule);
+            return key ? `${key} (${rule})` : rule;
+        },
+    };
+}
+
+function patternScan(review?: boolean) {
+    return {
+        check: (file: string, source: string) => patterns(file, source, review),
+        label: (_file: string, rule: string) => rule,
+    };
 }
 
 interface ScanScope {
@@ -43,15 +59,15 @@ async function reportFindings(
     { cwd, patternsOnly, review }: ScanOptions,
 ) {
     const baseline = base ? baselineReader(root, base) : null;
-    const check = patternsOnly
-        ? (file: string, source: string) => patterns(file, source, review)
+    const { check, label } = patternsOnly
+        ? patternScan(review)
         : await configuredLinter(root, config, cwd);
     let diagnostics = 0;
     let reviews = 0;
     function printFindings(file: string, findings: Finding[]) {
         for (const finding of findings) {
             console.log(
-                `${file}:${finding.line}:${finding.column} ${finding.ruleId} ${finding.message}`,
+                `${file}:${finding.line}:${finding.column} ${label(file, finding.ruleId as string)} ${finding.message}`,
             );
             if (patternsOnly && finding.severity === 1) reviews++;
             else diagnostics++;
