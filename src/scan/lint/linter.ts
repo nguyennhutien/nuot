@@ -22,12 +22,24 @@ export const testCaseRules = ["sonarjs/no-empty-test-file"];
 /** `.test`, `.spec` or `.cy` before the suffix, as SonarJS `isTestCaseFile` reads a name. */
 const testCaseFiles = "**/*.{test,spec,cy}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}";
 
+/** The rules under the `nuot/` prefix. */
+export const nuot: ESLint.Plugin = {
+    rules: { ...patternRules, "array-callback-arity": arrayCallbackArity, nosonar },
+};
+
+/**
+ * `profile` holds the blocks of a Sonar profile. With one, the typed canary runs
+ * only where the profile has that rule: check it on a linter without the blocks.
+ */
 export function createLinter(
     root: string,
     config: ScanConfig,
     plugins: Record<string, ESLint.Plugin> = {},
+    profile?: Linter.Config[],
 ) {
     const typed = config.typed;
+    // `complexityLimit` sets this one.
+    const { [complexity]: _, ...rules } = config.rules;
     return new ESLint({
         cwd: root,
         overrideConfigFile: true,
@@ -40,24 +52,17 @@ export function createLinter(
                     ...plugins,
                     sonarjs,
                     unicorn,
-                    nuot: {
-                        rules: {
-                            ...patternRules,
-                            "array-callback-arity": arrayCallbackArity,
-                            nosonar,
-                        },
-                    },
+                    nuot,
                 },
                 linterOptions: {
                     reportUnusedDisableDirectives: "off",
                     reportUnusedInlineConfigs: "off",
                 },
-                rules: {
-                    ...config.rules,
-                    [complexity]: ["error", config.complexityLimit],
-                    [nosonarRule]: "error",
-                },
+                rules: { [complexity]: ["error", config.complexityLimit] },
             },
+            // Before every setting of the config file, so each of those wins.
+            ...(profile ?? []),
+            { files: [extensions], rules: { ...rules, [nosonarRule]: "error" } },
             ...(typed
                 ? [
                       {
@@ -69,7 +74,9 @@ export function createLinter(
                                   disallowAutomaticSingleRunInference: true,
                               },
                           },
-                          rules: { ...typed.rules, [canary]: "error" as const },
+                          rules: profile
+                              ? { ...typed.rules }
+                              : { ...typed.rules, [canary]: "error" as const },
                       },
                   ]
                 : []),

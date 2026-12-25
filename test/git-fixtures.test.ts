@@ -51,6 +51,8 @@ test("Git fixtures leave the calling worktree's refs, index and config intact", 
             env: {
                 ...process.env,
                 NODE_TEST_CONTEXT: undefined,
+                // The unit test loads `src/` itself and would hide the lines the CLI ran.
+                NODE_V8_COVERAGE: undefined,
                 GIT_DIR: dir,
                 GIT_WORK_TREE: tree,
                 GIT_INDEX_FILE: index,

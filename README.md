@@ -100,7 +100,7 @@ pnpm exec nuot changed --patterns --base FETCH_HEAD
 
 ## Configuration
 
-Put `nuot.json` at the Git root, or pass `--config <file>`. This example scans multiple workspace source roots and enables an additional rule.
+Put `nuot.json` at the Git root, or pass `--config <file>`. A top-level key Nuot does not know stops the scan with exit 2, except `$schema`, which is there for editors. This example scans multiple workspace source roots and enables an additional rule.
 
 ```json
 {
@@ -117,6 +117,8 @@ Put `nuot.json` at the Git root, or pass `--config <file>`. This example scans m
 ```
 
 The default scope covers JavaScript and TypeScript, including JSX and TSX. Dependencies, Git metadata and `dist` directories are excluded. Rule options follow ESLint's flat-config syntax under `rules`. Nuot builds its own ESLint config with the SonarJS and Unicorn plugins, and uses the SonarJS complexity rule for scoring. A comment that starts with `NOSONAR`, such as `// NOSONAR: kept for compatibility`, suppresses lint findings on the line where the comment starts. The word inside a string does not. SonarJS (LGPL-3.0-only) and Unicorn (MIT) are peer dependencies. Declare both alongside Nuot in the consuming workspace, so Nuot runs the plugin versions your project already uses. Nuot supports SonarJS 4.2.3 and Unicorn 74 or later. Unicorn loads ESLint from that workspace and needs ESLint 10.4 or later there.
+
+Each finding names its [Sonar rule](https://rules.sonarsource.com/) when there is one, with the ESLint rule in brackets, as in `typescript:S1764 (sonarjs/no-identical-expressions)`. The prefix is `typescript` or `javascript`, after the language of the file. Nuot reads the keys from the installed SonarJS plugin. A rule without a key is printed by its ESLint name.
 
 Only rules Nuot switched on are reported. An `eslint-disable` comment that names a rule from a plugin Nuot has not loaded is ignored, not reported.
 
@@ -171,6 +173,56 @@ all accept at most one parameter. For example, `values.map(parseInt)` is
 reported and `values.map(decode)` is accepted when `decode` has one parameter.
 Files without type information are skipped by this rule. Use
 `unicorn/no-array-callback-reference` for the syntax-based check.
+
+### Sonar profile
+
+To run the rules of your SonarQube Cloud quality profile, save them in a file and name it under `profile` in `nuot.json`. The path starts at the Git root. `tests` lists the globs of your test files.
+
+```json
+{
+  "profile": "scripts/sonar-profile.json",
+  "tests": ["**/tests/**", "**/*.test.ts"]
+}
+```
+
+The profile file lists rule keys. Nuot finds the ESLint rule for each key in the installed plugins:
+
+```json
+{
+  "format": 1,
+  "name": "Sonar way comprehensive",
+  "generated": "2026-12-14",
+  "plugins": { "eslint-plugin-sonarjs": "4.2.3" },
+  "rules": [
+    { "key": "typescript:S1764", "scope": "ALL" },
+    {
+      "key": "typescript:S2933",
+      "scope": "MAIN",
+      "rule": "@typescript-eslint/prefer-readonly"
+    }
+  ]
+}
+```
+
+The second rule in this example needs `typed` and an `@typescript-eslint` entry under `plugins` in `nuot.json`. Without them it is listed as `not run`.
+
+- `key` starts with `typescript:` or `javascript:`. The rule runs on files of that language only.
+- `scope` is `MAIN`, `TEST` or `ALL`, as SonarQube reports it. Test files get the `TEST` and `ALL` rules, and other files get the `MAIN` and `ALL` rules.
+- `rule` is optional. Set it for a key Nuot does not know, or to replace the rule Nuot would use.
+- `plugins` records the versions the list was made with. Nuot does not compare them with the installed versions.
+
+Every field except `rule` is required, and an unknown field stops the scan with exit 2.
+
+With a profile, Nuot also reads two settings from `sonar-project.properties` at the Git root:
+
+- `sonar.test.inclusions` lists the test files when `nuot.json` has no `tests`. Nuot does not read `sonar.tests`, so set `tests` if your project names its test folder there.
+- `sonar.issue.ignore.multicriteria` switches a rule off for the files where SonarQube Cloud ignores it.
+
+Rules run with their default options. `complexityLimit` still sets the complexity limit. Test files are left out of the duplication scan. Complexity is off for them unless the profile lists `S3776` with the scope `TEST` or `ALL`. Settings under `rules`, `typed.rules` and `overrides` win over the profile.
+
+If a rule in the profile cannot run, Nuot leaves it out and goes on. Reasons are a plugin or rule that is not installed, or a rule that needs type information. Set `typed` for the TypeScript rules. Nuot has no type information for JavaScript files. The report lists those keys on a `not run` line with the reason, and the exit status does not change. A rule you name under `rules` still has to exist.
+
+The last line of the report names the profile and its date. `--patterns` does not read the profile.
 
 ## Development
 

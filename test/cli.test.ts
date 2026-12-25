@@ -1,59 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync, type SpawnSyncReturns, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { type TestContext, test } from "node:test";
+import { existsSync } from "node:fs";
+import { test } from "node:test";
 import { fileURLToPath, URL } from "node:url";
-import { clearGitHookEnvironment } from "../scripts/git-fixtures.ts";
 import { patternCases, patternIds } from "../scripts/pattern-cases.ts";
 import { hostKey } from "../src/scan/native.ts";
 import targets from "../src/scan/targets.json" with { type: "json" };
 import ambiguousTsx from "./ambiguous-tsx.json" with { type: "json" };
 import ambiguousTypeScript from "./ambiguous-typescript.json" with { type: "json" };
-
-clearGitHookEnvironment();
-
-const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
-
-function fixture(t: TestContext, settings: Record<string, unknown> = {}) {
-    const root = mkdtempSync(path.join(tmpdir(), "nuot-test-"));
-    t.after(() => rmSync(root, { recursive: true, force: true }));
-    const git = (...args: string[]) =>
-        execFileSync("git", ["-C", root, ...args], { stdio: "pipe" });
-    git("init", "-b", "main");
-    git("config", "user.name", "Nuot Test");
-    git("config", "user.email", "test@example.invalid");
-    git("config", "commit.gpgsign", "false");
-    git("config", "core.hooksPath", process.platform === "win32" ? "NUL" : "/dev/null");
-    const write = (file: string, source: string) => {
-        const destination = path.join(root, file);
-        mkdirSync(path.dirname(destination), { recursive: true });
-        writeFileSync(destination, source);
-    };
-    write("nuot.json", JSON.stringify(settings));
-    return {
-        root,
-        git,
-        write,
-        commit: (...files: string[]) => {
-            git("add", "--", ...files);
-            git("commit", "-m", "fixture");
-        },
-        run: (args: string[], cwd = root, engine = process.env.NUOT_ENGINE) =>
-            spawnSync(process.execPath, [cli, ...args], {
-                cwd: path.resolve(root, cwd),
-                env: { ...process.env, NUOT_ENGINE: engine },
-                maxBuffer: 4 * 1024 * 1024,
-                encoding: "utf8",
-            }),
-    };
-}
-
-function expect(result: SpawnSyncReturns<string>, status: number, output: RegExp) {
-    assert.equal(result.status, status, result.stdout + result.stderr);
-    assert.match(result.stdout + result.stderr, output);
-}
+import { cli, expect, fixture } from "./fixture.ts";
 
 function expectCleanPatterns(result: SpawnSyncReturns<string>, files: number) {
     assert.equal(result.status, 0, result.stderr || String(result.signal));
@@ -137,6 +92,36 @@ test("the typed canary and the project lint both report through the same parser 
     expect(run(["all"]), 1, /sonarjs\/no-selector-parameter/);
 });
 
+test("a key nuot does not know in the config stops the scan", (t) => {
+    const { write, run } = fixture(t, { prest: "sonar-way" });
+    write("src/a.ts", "export const a = 1;\n");
+    expect(run(["all"]), 2, /nuot\.json: unknown key "prest"/);
+    write("nuot.json", JSON.stringify({ constructor: 1 }));
+    expect(run(["all", "--patterns"]), 2, /nuot\.json: unknown key "constructor"/);
+    write("nuot.json", JSON.stringify({ $schema: "https://example.com/nuot.json" }));
+    expect(run(["all"]), 0, /1 files linted, 0 findings/);
+});
+
+test("a finding names its Sonar key for the language of the file", (t) => {
+    const { write, run } = fixture(t, {
+        rules: { "sonarjs/no-identical-expressions": "error", "nuot/no-void-result": "error" },
+    });
+    const source =
+        "function log() {}\nexport const same = (a) => a - a;\nexport const b = log();\n";
+    write("src/a.ts", source);
+    write("src/b.js", source);
+    const { stdout } = run(["all"]);
+    assert.match(
+        stdout,
+        /^src\/a\.ts:2:\d+ typescript:S1764 \(sonarjs\/no-identical-expressions\) /m,
+    );
+    assert.match(
+        stdout,
+        /^src\/b\.js:2:\d+ javascript:S1764 \(sonarjs\/no-identical-expressions\) /m,
+    );
+    assert.match(stdout, /^src\/a\.ts:3:\d+ nuot\/no-void-result /m);
+});
+
 test("a directive for a rule nuot does not load is not a finding", (t) => {
     const { write, commit, run } = fixture(t);
     const source =
@@ -209,9 +194,18 @@ test("overrides set rules and duplication for the files they match", (t) => {
     write("tests/copy.ts", block);
     const result = run(["all"]);
     expect(result, 1, /3 findings, 0 clones/);
-    assert.match(result.stdout, /^src\/a\.ts:1:\d+ sonarjs\/cognitive-complexity/m);
-    assert.match(result.stdout, /^src\/a\.ts:\d+:\d+ sonarjs\/no-redundant-boolean/m);
-    assert.match(result.stdout, /^tests\/a\.ts:\d+:\d+ sonarjs\/no-identical-expressions/m);
+    assert.match(
+        result.stdout,
+        /^src\/a\.ts:1:\d+ typescript:S3776 \(sonarjs\/cognitive-complexity\)/m,
+    );
+    assert.match(
+        result.stdout,
+        /^src\/a\.ts:\d+:\d+ typescript:S1125 \(sonarjs\/no-redundant-boolean\)/m,
+    );
+    assert.match(
+        result.stdout,
+        /^tests\/a\.ts:\d+:\d+ typescript:S1764 \(sonarjs\/no-identical-expressions\)/m,
+    );
     write("nuot.json", JSON.stringify({ overrides: [{ files: "tests/**" }] }));
     expect(run(["all"]), 2, /overrides\[0\]\.files must be a non-empty array of globs/);
     write("nuot.json", JSON.stringify({ overrides: [{ files: ["a"], rules: [] }] }));
@@ -236,8 +230,14 @@ test("NOSONAR suppresses a finding from a comment only", (t) => {
     );
     const result = run(["all"]);
     expect(result, 1, /2 findings/);
-    assert.match(result.stdout, /src\/a\.ts:1:\d+ sonarjs\/cognitive-complexity/);
-    assert.match(result.stdout, /src\/a\.ts:16:\d+ sonarjs\/cognitive-complexity/);
+    assert.match(
+        result.stdout,
+        /src\/a\.ts:1:\d+ typescript:S3776 \(sonarjs\/cognitive-complexity\)/,
+    );
+    assert.match(
+        result.stdout,
+        /src\/a\.ts:16:\d+ typescript:S3776 \(sonarjs\/cognitive-complexity\)/,
+    );
 });
 
 test("typed callback check reports arity hazards on arrays and skips safe callbacks", (t) => {
@@ -347,7 +347,7 @@ test("no-empty-test-file is reported only on files named as test-case files", (t
     expect(
         run(["changed", "--base", "HEAD"]),
         1,
-        /tests\/added\.test\.ts:0:\d+ sonarjs\/no-empty-test-file/,
+        /tests\/added\.test\.ts:0:\d+ typescript:S2187 \(sonarjs\/no-empty-test-file\)/,
     );
 });
 

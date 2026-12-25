@@ -40,7 +40,14 @@ export function duplication(
     const scratch = mkdtempSync(path.join(tmpdir(), "nuot-"));
     try {
         const settings = path.join(scratch, "config.json");
-        writeFileSync(settings, "{}");
+        // On the command line jscpd splits this list at commas, inside `{a,b}` too.
+        const ignore = [
+            ...config.exclude,
+            ...config.overrides
+                .filter((override) => override.duplication === false)
+                .flatMap((override) => override.files),
+        ];
+        writeFileSync(settings, JSON.stringify({ ignore }));
         const args = [
             executable,
             "--config",
@@ -53,13 +60,6 @@ export function duplication(
             String(config.minLines),
             "--min-tokens",
             String(config.minTokens),
-            "--ignore",
-            [
-                ...config.exclude,
-                ...config.overrides
-                    .filter((override) => override.duplication === false)
-                    .flatMap((override) => override.files),
-            ].join(","),
             "--pattern",
             config.include,
             ...(compare ? ["--baseline-from-ref", base] : []),
