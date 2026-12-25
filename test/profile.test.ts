@@ -374,6 +374,7 @@ test("sonar-project.properties is read as Java and SonarQube read it", (t) => {
         "sonar.test.inclusions=/app/**",
         "sonar.test.inclusions=app/[id]/**",
         "sonar.test.inclusions=app/**b.js",
+        "sonar.test.inclusions=\\\\app\\\\[id]\\\\**",
     ]) {
         write("sonar-project.properties", text);
         expect(run(["all"]), 1, /^src\/a\.js.*\nnuot all: 2 files linted, 1 findings/);

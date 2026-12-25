@@ -40,7 +40,7 @@ function obstacle(
         return `no such rule in the installed ${prefix ? `"${prefix}" plugin` : "ESLint"}`;
     }
     if (!needsTypes(prefix, name, definition)) return null;
-    if (key.startsWith("javascript:")) {
+    if (!key.startsWith("typescript:")) {
         return "needs type information and Nuot has none for JavaScript";
     }
     return typed ? null : 'needs type information and "typed" is not set';

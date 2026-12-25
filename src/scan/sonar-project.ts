@@ -44,12 +44,13 @@ function parseProperties(text: string) {
 
 /**
  * A SonarQube path pattern as a glob. Only `*`, `**` and `?` are special there, a
- * leading slash means nothing, and `**` crosses folders next to other text too.
+ * leading slash means nothing, `\` is a slash too, and `**` crosses folders next to
+ * other text as well.
  */
 function globOf(pattern: string) {
     return pattern
+        .replace(/[\\[\]{}()!+@]/g, (char) => (char === "\\" ? "/" : `\\${char}`))
         .replace(/^\//, "")
-        .replace(/[[\]{}()!+@]/g, "\\$&")
         .replace(/\*\*(?=[^/*])/g, "**/*");
 }
 
