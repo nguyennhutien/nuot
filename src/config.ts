@@ -32,13 +32,16 @@ export interface ScanConfig {
 /** Prefixes nuot registers itself; a config cannot replace them. */
 const builtInPlugins = new Set(["sonarjs", "unicorn", "nuot"]);
 
+/** Keys with no default value; every other key a config can set is one of the defaults. */
+const optionalKeys = new Set(["typed"]);
+
 export function readConfig(root: string, configFile?: string): ScanConfig {
     const file = configFile ? path.resolve(configFile) : path.join(root, "nuot.json");
     const settings =
         configFile || existsSync(file)
             ? (JSON.parse(readFileSync(file, "utf8")) as Partial<ScanConfig>)
             : {};
-    const config: ScanConfig = {
+    const defaults: ScanConfig = {
         base: "origin/main",
         include: "**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         exclude: [],
@@ -50,8 +53,12 @@ export function readConfig(root: string, configFile?: string): ScanConfig {
         overrides: [],
         minLines: 10,
         minTokens: 50,
-        ...settings,
     };
+    const unknown = Object.keys(settings).find(
+        (key) => !Object.hasOwn(defaults, key) && !optionalKeys.has(key),
+    );
+    if (unknown !== undefined) throw new Error(`${file}: unknown key "${unknown}"`);
+    const config = { ...defaults, ...settings };
     for (const [key, modes] of [
         ["complexityMode", ["ratchet", "diagnostic"]],
         ["duplicationMode", ["new", "touched"]],

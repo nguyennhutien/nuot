@@ -137,6 +137,14 @@ test("the typed canary and the project lint both report through the same parser 
     expect(run(["all"]), 1, /sonarjs\/no-selector-parameter/);
 });
 
+test("a key nuot does not know in the config stops the scan", (t) => {
+    const { write, run } = fixture(t, { prest: "sonar-way" });
+    write("src/a.ts", "export const a = 1;\n");
+    expect(run(["all"]), 2, /nuot\.json: unknown key "prest"/);
+    write("nuot.json", JSON.stringify({ constructor: 1 }));
+    expect(run(["all", "--patterns"]), 2, /nuot\.json: unknown key "constructor"/);
+});
+
 test("a directive for a rule nuot does not load is not a finding", (t) => {
     const { write, commit, run } = fixture(t);
     const source =

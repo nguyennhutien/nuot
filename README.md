@@ -100,7 +100,7 @@ pnpm exec nuot changed --patterns --base FETCH_HEAD
 
 ## Configuration
 
-Put `nuot.json` at the Git root, or pass `--config <file>`. This example scans multiple workspace source roots and enables an additional rule.
+Put `nuot.json` at the Git root, or pass `--config <file>`. A top-level key Nuot does not know stops the scan with exit 2. This example scans multiple workspace source roots and enables an additional rule.
 
 ```json
 {
