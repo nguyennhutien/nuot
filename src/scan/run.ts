@@ -6,6 +6,7 @@ import { loadPlugins } from "./lint/plugins.ts";
 import { patterns } from "./patterns.ts";
 import { type Profile, readProfile } from "./profile.ts";
 import { baselineReader, filesAtHead, mergeBase, repositoryRoot } from "./repository.ts";
+import { readSonarProject } from "./sonar-project.ts";
 
 interface ScanOptions {
     cwd: string;
@@ -28,7 +29,9 @@ async function configuredLinter({ root, config, profile }: ScanScope, cwd: strin
         root,
         config,
         plugins,
-        resolved ? profileBlocks(resolved.active, config.tests ?? []) : undefined,
+        profile && resolved
+            ? profileBlocks(resolved.active, profile.tests, profile.ignored)
+            : undefined,
     );
     if (config.typed) {
         const typed = resolved ? createLinter(root, config, plugins) : linter;
@@ -57,7 +60,7 @@ function patternScan(review?: boolean) {
 interface ScanScope {
     root: string;
     config: ScanConfig;
-    profile: Profile | null;
+    profile: (Profile & ReturnType<typeof readSonarProject>) | null;
     base: string | null;
     files: string[];
     basePath: (file: string) => string | null;
@@ -117,8 +120,9 @@ async function reportFindings(scope: ScanScope, { cwd, patternsOnly, review }: S
 function readSettings(root: string, configFile?: string, patternsOnly?: boolean) {
     const config = readConfig(root, configFile);
     if (!config.profile || patternsOnly) return { config, profile: null };
-    const profile = readProfile(path.resolve(root, config.profile));
-    const { tests = [] } = config;
+    const project = readSonarProject(root);
+    const { tests = project.tests } = config;
+    const profile = { ...readProfile(path.resolve(root, config.profile)), ...project, tests };
     if (tests.length > 0) {
         config.overrides = [{ files: tests, duplication: false }, ...config.overrides];
     }

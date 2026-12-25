@@ -179,3 +179,65 @@ test("a profile rule that cannot run is listed with the reason and the scan goes
     write("nuot.json", JSON.stringify(settings));
     expect(run(["all"]), 2, /Could not find "does-not-exist" in plugin "sonarjs"/);
 });
+
+test("sonar-project.properties names the test files and the issues Sonar ignores", (t) => {
+    const settings = { profile: "profile.json", complexityLimit: 2 };
+    const { write, run } = fixture(t, settings);
+    write(
+        "profile.json",
+        profile([
+            { key: "typescript:S1764", scope: "MAIN" },
+            { key: "typescript:S1125", scope: "ALL" },
+            { key: "javascript:S1125", scope: "ALL" },
+        ]),
+    );
+    write(
+        "sonar-project.properties",
+        [
+            "# sonar.test.inclusions=src/**",
+            "! a comment that ends in a backslash does not go on \\",
+            "sonar.test.inclusions = \\",
+            "    **/tests/**,\\",
+            "    **/*.test.ts",
+            "sonar.issue.ignore.multicriteria=one, two",
+            "sonar.issue.ignore.multicriteria.one.ruleKey=typescript:S1125",
+            "sonar.issue.ignore.multicriteria.one.resourceKey=src/legacy/**",
+            "sonar.issue.ignore.multicriteria.two.ruleKey:*:S3776",
+            "sonar.issue.ignore.multicriteria.two.resourceKey:src/legacy/**",
+        ].join("\r\n"),
+    );
+    for (const file of ["src/a.ts", "src/legacy/a.ts", "src/a.test.ts", "tests/a.ts"]) {
+        write(file, same + flag + nested);
+    }
+    write("src/legacy/b.js", flag);
+    const found = () =>
+        run(["all"])
+            .stdout.split("\n")
+            .flatMap((line) => /^(\S+?):\d+:\d+ (\S+) /.exec(line)?.slice(1).join(" ") ?? [])
+            .sort();
+    const outsideLegacy = [
+        "src/a.test.ts typescript:S1125",
+        "src/a.ts typescript:S1125",
+        "src/a.ts typescript:S1764",
+        "src/a.ts typescript:S3776",
+        "src/legacy/a.ts typescript:S1764",
+        "src/legacy/b.js javascript:S1125",
+        "tests/a.ts typescript:S1125",
+    ];
+    assert.deepEqual(found(), outsideLegacy);
+
+    // `tests` and `rules` in nuot.json win.
+    const rules = { "sonarjs/no-redundant-boolean": "error" };
+    write("nuot.json", JSON.stringify({ ...settings, rules, tests: [] }));
+    const all = found();
+    assert.ok(all.includes("tests/a.ts typescript:S1764"), all.join("\n"));
+    assert.ok(all.includes("src/legacy/a.ts typescript:S1125"), all.join("\n"));
+
+    write(
+        "sonar-project.properties",
+        "sonar.issue.ignore.multicriteria=one\nsonar.issue.ignore.multicriteria.one.ruleKey=*\n",
+    );
+    expect(run(["all"]), 2, /multicriteria "one" needs a ruleKey and a resourceKey/);
+    write("nuot.json", JSON.stringify({ complexityLimit: 20 }));
+    expect(run(["all"]), 0, /0 findings/);
+});
