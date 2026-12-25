@@ -19,22 +19,19 @@ interface ScanOptions {
 async function configuredLinter({ root, config, profile }: ScanScope, cwd: string) {
     const { createLinter, lint, verifyTyped } = await import("./lint/linter.ts");
     const { sonarKeys } = await import("./lint/sonar-keys.ts");
-    const { profileBlocks } = await import("./lint/profile-rules.ts");
+    const { profileBlocks, resolveProfile } = await import("./lint/profile-rules.ts");
     const plugins = await loadPlugins(cwd, config.plugins);
     const own = profile?.rules.flatMap(({ key, rule }) => (rule ? [{ key, rule }] : []));
     const keys = sonarKeys(own);
-    const active = profile?.rules.flatMap((entry) => {
-        const rule = keys.rule(entry.key);
-        return rule ? [{ ...entry, rule }] : [];
-    });
+    const resolved = profile && resolveProfile(profile.rules, keys, plugins, config.typed);
     const linter = createLinter(
         root,
         config,
         plugins,
-        active && profileBlocks(active, config.tests ?? []),
+        resolved ? profileBlocks(resolved.active, config.tests ?? []) : undefined,
     );
     if (config.typed) {
-        const typed = active ? createLinter(root, config, plugins) : linter;
+        const typed = resolved ? createLinter(root, config, plugins) : linter;
         await verifyTyped(typed, config.typed.canaryFile);
     }
 
@@ -45,6 +42,7 @@ async function configuredLinter({ root, config, profile }: ScanScope, cwd: strin
             const key = keys.key(file, rule);
             return key ? `${key} (${rule})` : rule;
         },
+        notRun: resolved?.notRun,
     };
 }
 
@@ -52,6 +50,7 @@ function patternScan(review?: boolean) {
     return {
         check: (file: string, source: string) => patterns(file, source, review),
         label: (_file: string, rule: string) => rule,
+        notRun: undefined,
     };
 }
 
@@ -74,7 +73,7 @@ function inScope(file: string, config: ScanConfig) {
 async function reportFindings(scope: ScanScope, { cwd, patternsOnly, review }: ScanOptions) {
     const { root, config, base, files, basePath } = scope;
     const baseline = base ? baselineReader(root, base) : null;
-    const { check, label } = patternsOnly
+    const { check, label, notRun } = patternsOnly
         ? patternScan(review)
         : await configuredLinter(scope, cwd);
     let diagnostics = 0;
@@ -107,6 +106,9 @@ async function reportFindings(scope: ScanScope, { cwd, patternsOnly, review }: S
             throw error;
         }
         printFindings(file, findings);
+    }
+    for (const [reason, rules] of notRun ?? []) {
+        console.log(`not run, ${reason}: ${rules.join(", ")}`);
     }
     return { diagnostics, reviews };
 }

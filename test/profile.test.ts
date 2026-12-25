@@ -130,3 +130,52 @@ test("a profile Nuot cannot read stops the scan and names the file", (t) => {
     write("nuot.json", JSON.stringify({ tests: ["tests/**"] }));
     expect(run(["all"]), 2, /tests has no effect without profile/);
 });
+
+test("a profile rule that cannot run is listed with the reason and the scan goes on", (t) => {
+    const demo = { rules: { typed: { meta: { docs: { requiresTypeChecking: true } } } } };
+    const { write, run } = fixture(t, {
+        profile: "profile.json",
+        plugins: { "@demo/x": "eslint-plugin-demo" },
+    });
+    write(
+        "node_modules/eslint-plugin-demo/package.json",
+        JSON.stringify({ name: "eslint-plugin-demo", main: "index.js" }),
+    );
+    write(
+        "node_modules/eslint-plugin-demo/index.js",
+        `module.exports = ${JSON.stringify(demo)}; module.exports.rules.typed.create = () => { throw new Error("no types"); };\n`,
+    );
+    write(
+        "profile.json",
+        profile([
+            { key: "typescript:S1764", scope: "ALL" },
+            { key: "typescript:S99990", scope: "ALL" },
+            { key: "javascript:S99990", scope: "ALL" },
+            { key: "typescript:S99991", scope: "ALL", rule: "sonarjs/does-not-exist" },
+            { key: "typescript:S99992", scope: "ALL", rule: "does-not-exist" },
+            { key: "typescript:S2933", scope: "MAIN" },
+            { key: "typescript:S99993", scope: "ALL", rule: "@demo/x/typed" },
+            { key: "javascript:S99993", scope: "ALL", rule: "@demo/x/typed" },
+            { key: "javascript:S99994", scope: "ALL", rule: "nuot/no-void-result" },
+        ]),
+    );
+    write("src/a.ts", same);
+    write("src/b.js", "function log() {}\nexport const b = log();\n");
+    const result = run(["all"]);
+    expect(result, 1, /2 files linted, 2 findings/);
+    assert.match(result.stdout, /^src\/b\.js:2:\d+ javascript:S99994 \(nuot\/no-void-result\) /m);
+    assert.deepEqual(
+        result.stdout.split("\n").filter((line) => line.startsWith("not run")),
+        [
+            "not run, no known ESLint rule: typescript:S99990, javascript:S99990",
+            'not run, no such rule in the installed "sonarjs" plugin: typescript:S99991 (sonarjs/does-not-exist)',
+            "not run, no such rule in the installed ESLint: typescript:S99992 (does-not-exist)",
+            'not run, "@typescript-eslint" is not in "plugins": typescript:S2933 (@typescript-eslint/prefer-readonly)',
+            'not run, needs type information and "typed" is not set: typescript:S99993 (@demo/x/typed)',
+            "not run, needs type information and Nuot has none for JavaScript: javascript:S99993 (@demo/x/typed)",
+        ],
+    );
+    const settings = { rules: { "sonarjs/does-not-exist": "error" } };
+    write("nuot.json", JSON.stringify(settings));
+    expect(run(["all"]), 2, /Could not find "does-not-exist" in plugin "sonarjs"/);
+});

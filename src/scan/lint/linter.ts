@@ -22,6 +22,11 @@ export const testCaseRules = ["sonarjs/no-empty-test-file"];
 /** `.test`, `.spec` or `.cy` before the suffix, as SonarJS `isTestCaseFile` reads a name. */
 const testCaseFiles = "**/*.{test,spec,cy}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}";
 
+/** The rules under the `nuot/` prefix. */
+export const nuot: ESLint.Plugin = {
+    rules: { ...patternRules, "array-callback-arity": arrayCallbackArity, nosonar },
+};
+
 /**
  * `profile` holds the blocks of a Sonar profile. With one, the typed canary runs
  * only where the profile has that rule: check it on a linter without the blocks.
@@ -47,13 +52,7 @@ export function createLinter(
                     ...plugins,
                     sonarjs,
                     unicorn,
-                    nuot: {
-                        rules: {
-                            ...patternRules,
-                            "array-callback-arity": arrayCallbackArity,
-                            nosonar,
-                        },
-                    },
+                    nuot,
                 },
                 linterOptions: {
                     reportUnusedDisableDirectives: "off",

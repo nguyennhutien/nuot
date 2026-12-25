@@ -211,6 +211,8 @@ The profile file lists rule keys. Nuot finds the ESLint rule for each key in the
 
 Rules run with their default options. `complexityLimit` still sets the complexity limit. Complexity and duplication are off for the files in `tests`. Settings under `rules`, `typed.rules` and `overrides` win over the profile. Rules that need type information report nothing until you add `typed`.
 
+If a rule in the profile cannot run, for example because the installed plugin does not have it, Nuot leaves it out and goes on. The report lists those keys on a `not run` line with the reason, and the exit status does not change. A rule you name under `rules` still has to exist.
+
 The last line of the report names the profile and its date. `--patterns` does not read the profile.
 
 ## Development

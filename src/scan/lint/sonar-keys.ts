@@ -84,3 +84,5 @@ export function sonarKeys(pairs: KeyPair[] = []) {
         key: (file: string, rule: string) => keys.get(`${languageOf(file)} ${rule}`),
     };
 }
+
+export type SonarKeys = ReturnType<typeof sonarKeys>;
