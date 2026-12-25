@@ -36,8 +36,11 @@ export interface ScanConfig {
 /** Prefixes nuot registers itself; a config cannot replace them. */
 const builtInPlugins = new Set(["sonarjs", "unicorn", "nuot"]);
 
-/** Keys with no default value; every other key a config can set is one of the defaults. */
-const optionalKeys = new Set(["typed", "profile", "tests"]);
+/**
+ * Keys with no default value; every other key a config can set is one of the defaults.
+ * `$schema` is for editors, which check and complete the file with it.
+ */
+const optionalKeys = new Set(["typed", "profile", "tests", "$schema"]);
 
 function checkProfile({ profile, tests }: ScanConfig) {
     if (profile !== undefined && (typeof profile !== "string" || profile === "")) {

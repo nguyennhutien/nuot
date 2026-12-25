@@ -98,6 +98,8 @@ test("a key nuot does not know in the config stops the scan", (t) => {
     expect(run(["all"]), 2, /nuot\.json: unknown key "prest"/);
     write("nuot.json", JSON.stringify({ constructor: 1 }));
     expect(run(["all", "--patterns"]), 2, /nuot\.json: unknown key "constructor"/);
+    write("nuot.json", JSON.stringify({ $schema: "https://example.com/nuot.json" }));
+    expect(run(["all"]), 0, /1 files linted, 0 findings/);
 });
 
 test("a finding names its Sonar key for the language of the file", (t) => {
