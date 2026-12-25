@@ -204,6 +204,8 @@ The profile file lists rule keys. Nuot finds the ESLint rule for each key in the
 }
 ```
 
+The second rule in this example needs `typed` and an `@typescript-eslint` entry under `plugins` in `nuot.json`. Without them it is listed as `not run`.
+
 - `key` starts with `typescript:` or `javascript:`. The rule runs on files of that language only.
 - `scope` is `MAIN`, `TEST` or `ALL`, as SonarQube reports it. Test files get the `TEST` and `ALL` rules, and other files get the `MAIN` and `ALL` rules.
 - `rule` is optional. Set it for a key Nuot does not know, or to replace the rule Nuot would use.
