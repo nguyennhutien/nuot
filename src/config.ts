@@ -47,6 +47,9 @@ function checkProfile({ profile, tests }: ScanConfig) {
     if (!Array.isArray(tests) || tests.some((glob) => typeof glob !== "string")) {
         throw new Error("tests must be an array of globs");
     }
+    if (tests.some((glob) => glob === "" || glob.startsWith("!"))) {
+        throw new Error('tests cannot hold an empty glob or one that starts with "!"');
+    }
     if (!profile) throw new Error("tests has no effect without profile");
 }
 
@@ -69,6 +72,9 @@ export function readConfig(root: string, configFile?: string): ScanConfig {
         minLines: 10,
         minTokens: 50,
     };
+    if (typeof settings !== "object" || settings === null) {
+        throw new Error(`${file}: must hold a JSON object`);
+    }
     const unknown = Object.keys(settings).find(
         (key) => !Object.hasOwn(defaults, key) && !optionalKeys.has(key),
     );

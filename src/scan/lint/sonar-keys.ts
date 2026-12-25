@@ -13,10 +13,11 @@ export interface KeyPair {
 
 /**
  * Rules SonarJS builds on another plugin's rule and leaves out of its own, so
- * neither its metadata nor its external table names a rule ESLint can run. Each
- * pair was checked against what SonarQube Cloud reported on the same code.
+ * neither its metadata nor its external table names a rule ESLint can run. The
+ * pairs come from its README's list of the rules it builds on, so SonarQube can
+ * report a little more or less than the ESLint rule.
  */
-const checkedPairs = {
+const relatedRules = {
     S2933: "@typescript-eslint/prefer-readonly",
     S6523: "no-unsafe-optional-chaining",
     S6551: "@typescript-eslint/no-base-to-string",
@@ -63,7 +64,7 @@ function installedRules() {
         const id = /\/(?:RSPEC-|S)(\d+)(?:\/|$)/.exec(rule.meta?.docs?.url ?? "")?.[1];
         return id ? [[`S${id}`, `sonarjs/${name}`] as const] : [];
     });
-    return [...own, ...externalRules(), ...Object.entries(checkedPairs)];
+    return [...own, ...externalRules(), ...Object.entries(relatedRules)];
 }
 
 /** Look up rules by Sonar key and back. `pairs` win over what Nuot derives. */

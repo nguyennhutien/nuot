@@ -40,6 +40,7 @@ const profile = {
     format: 1,
     name: "Differential",
     generated: "2026-12-25",
+    plugins: { "eslint-plugin-sonarjs": "4.2.3" },
     rules: ["S1764", "S1125", "S2187"].flatMap((id) =>
         ["typescript", "javascript"].map((language) => ({
             key: `${language}:${id}`,

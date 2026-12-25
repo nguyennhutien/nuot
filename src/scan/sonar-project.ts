@@ -7,24 +7,50 @@ export interface IgnoredIssue {
     files: string;
 }
 
-/** Java properties: `#` and `!` comments, `=` or `:`, and `\` at a line end to go on. */
+function endsInOpenBackslash(line: string) {
+    let start = line.length;
+    while (line[start - 1] === "\\") start--;
+    return (line.length - start) % 2 === 1;
+}
+
+/** Joins lines that go on after a `\`, and drops blank lines and `#` and `!` comments. */
+function logicalLines(text: string) {
+    const lines: string[] = [];
+    let pending: string | null = null;
+    for (const line of text.split(/\r\n|[\r\n]/)) {
+        const part = line.trimStart();
+        if (pending === null && (part === "" || /^[#!]/.test(part))) continue;
+        const whole: string = (pending ?? "") + part;
+        const open = endsInOpenBackslash(part);
+        pending = open ? whole.slice(0, -1) : null;
+        if (!open) lines.push(whole);
+    }
+    if (pending) lines.push(pending);
+    return lines;
+}
+
+const unescaped = (text: string) => text.replace(/\\(.)/g, "$1").trim();
+
+/** The Java properties format, except for `\uXXXX` and control characters such as `\t`. */
 function parseProperties(text: string) {
     const properties = new Map<string, string>();
-    let pending = "";
-    for (const line of text.split(/\r?\n/)) {
-        const part = line.trim();
-        if (pending === "" && /^[#!]/.test(part)) continue;
-        if (part.endsWith("\\")) {
-            pending += part.slice(0, -1);
-            continue;
-        }
-        const entry = pending + part;
-        pending = "";
-        const separator = entry.search(/[=:]/);
-        if (separator < 0) continue;
-        properties.set(entry.slice(0, separator).trim(), entry.slice(separator + 1).trim());
+    for (const line of logicalLines(text)) {
+        const [key] = /^(?:\\.|[^\\=:\s])*/.exec(line) ?? [""];
+        const rest = line.slice(key.length).trimStart();
+        properties.set(unescaped(key), unescaped(/^[=:]/.test(rest) ? rest.slice(1) : rest));
     }
     return properties;
+}
+
+/**
+ * A SonarQube path pattern as a glob. Only `*`, `**` and `?` are special there, a
+ * leading slash means nothing, and `**` crosses folders next to other text too.
+ */
+function globOf(pattern: string) {
+    return pattern
+        .replace(/^\//, "")
+        .replace(/[[\]{}()!+@]/g, "\\$&")
+        .replace(/\*\*(?=[^/*])/g, "**/*");
 }
 
 /** The test globs and ignored issues in `sonar-project.properties`, when there is one. */
@@ -43,7 +69,7 @@ export function readSonarProject(root: string) {
         if (!key || !files) {
             throw new Error(`${file}: multicriteria "${id}" needs a ruleKey and a resourceKey`);
         }
-        return { key, files };
+        return { key, files: globOf(files) };
     });
-    return { tests: list("sonar.test.inclusions"), ignored };
+    return { tests: list("sonar.test.inclusions").map(globOf), ignored };
 }

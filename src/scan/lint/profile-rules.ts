@@ -9,6 +9,7 @@ import type { IgnoredIssue } from "../sonar-project.ts";
 import { complexity } from "./findings.ts";
 import { nuot } from "./linter.ts";
 import type { Language, SonarKeys } from "./sonar-keys.ts";
+import { needsTypes } from "./typed-rules.ts";
 
 const languageGlobs: Record<Language, string> = {
     typescript: "**/*.{ts,cts,mts,tsx}",
@@ -25,7 +26,7 @@ function splitRule(rule: string) {
     return { prefix: rule.slice(0, Math.max(slash, 0)), name: rule.slice(slash + 1) };
 }
 
-/** Why a rule cannot run here, or null when it can. ESLint would stop the scan on each. */
+/** Why a rule cannot run here, or null when it can. */
 function obstacle(
     { key, rule }: ActiveRule,
     plugins: Record<string, ESLint.Plugin>,
@@ -38,9 +39,7 @@ function obstacle(
     if (!definition) {
         return `no such rule in the installed ${prefix ? `"${prefix}" plugin` : "ESLint"}`;
     }
-    // A SonarJS rule without types stays silent; those of other plugins throw.
-    const docs = definition.meta?.docs as { requiresTypeChecking?: boolean } | undefined;
-    if (prefix === "sonarjs" || !docs?.requiresTypeChecking) return null;
+    if (!needsTypes(prefix, name, definition)) return null;
     if (key.startsWith("javascript:")) {
         return "needs type information and Nuot has none for JavaScript";
     }

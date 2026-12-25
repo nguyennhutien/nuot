@@ -23,6 +23,8 @@ export interface Profile {
 
 const isObject = (value: unknown) =>
     typeof value === "object" && value !== null && !Array.isArray(value);
+const isDate = (value: unknown) =>
+    /^\d{4}-\d{2}-\d{2}$/.test(String(value)) && !Number.isNaN(Date.parse(String(value)));
 const isText = (value: unknown) => typeof value === "string" && value !== "";
 
 function readJson(file: string) {
@@ -34,7 +36,7 @@ function readJson(file: string) {
 }
 
 export function readProfile(file: string): Profile {
-    const { format, name, generated, plugins = {}, rules } = readJson(file) ?? {};
+    const { format, name, generated, plugins, rules, ...others } = readJson(file) ?? {};
     const check = (valid: boolean, message: string) => {
         if (!valid) throw new Error(`${file}: ${message}`);
     };
@@ -42,16 +44,23 @@ export function readProfile(file: string): Profile {
         format === supportedFormat,
         `format ${JSON.stringify(format)} is not supported. This version of Nuot reads format ${supportedFormat}.`,
     );
+    // An unknown field would be a setting without effect.
+    const known = (fields: object, at = "") => {
+        const [extra] = Object.keys(fields);
+        check(extra === undefined, `unknown field "${at}${extra}"`);
+    };
+    known(others);
     check(isText(name), "name must be the name of the profile");
-    check(/^\d{4}-\d{2}-\d{2}$/.test(String(generated)), "generated must be a date, YYYY-MM-DD");
+    check(isDate(generated), "generated must be a date, YYYY-MM-DD");
     check(
         isObject(plugins) && Object.values(plugins as object).every(isText),
         "plugins must map package names to versions",
     );
-    check(Array.isArray(rules), "rules must be an array");
+    check(Array.isArray(rules) && rules.length > 0, "rules must list at least one rule");
     (rules as (Partial<ProfileRule> | null)[]).forEach((entry, index) => {
-        const { key, scope, rule } = entry ?? {};
+        const { key, scope, rule, ...rest } = entry ?? {};
         const at = `rules[${index}]`;
+        known(rest, `${at}.`);
         check(
             /^(?:typescript|javascript):\w+$/.test(String(key)),
             `${at}.key must be a typescript: or javascript: rule key`,

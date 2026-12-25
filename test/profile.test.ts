@@ -106,7 +106,15 @@ test("a profile Nuot cannot read stops the scan and names the file", (t) => {
         [profile([], { name: "" }), /profile\.json: name must be/],
         [profile([], { generated: "today" }), /profile\.json: generated must be/],
         [profile([], { plugins: { a: 1 } }), /profile\.json: plugins must/],
-        [profile([], { rules: {} }), /profile\.json: rules must be an array/],
+        [profile([], { rules: {} }), /profile\.json: rules must list at least one rule/],
+        [profile([]), /profile\.json: rules must list at least one rule/],
+        [profile([], { generated: "2026-99-99" }), /profile\.json: generated must be/],
+        [profile([], { plugins: undefined }), /profile\.json: plugins must/],
+        [profile([], { plugin: {} }), /profile\.json: unknown field "plugin"/],
+        [
+            profile([{ key: "typescript:S1764", scope: "ALL", Rule: "eqeqeq" }]),
+            /profile\.json: unknown field "rules\[0\]\.Rule"/,
+        ],
         [profile([{ key: "css:S1", scope: "ALL" }]), /profile\.json: rules\[0\]\.key must/],
         [
             profile([{ key: "typescript:S1764", scope: "main" }]),
@@ -127,6 +135,12 @@ test("a profile Nuot cannot read stops the scan and names the file", (t) => {
     expect(run(["all"]), 2, /profile must be the path of a profile file/);
     write("nuot.json", JSON.stringify({ profile: "profile.json", tests: "tests/**" }));
     expect(run(["all"]), 2, /tests must be an array of globs/);
+    for (const glob of ["", "!tests/helpers/**"]) {
+        write("nuot.json", JSON.stringify({ profile: "profile.json", tests: [glob] }));
+        expect(run(["all"]), 2, /tests cannot hold an empty glob or one that starts with "!"/);
+    }
+    write("nuot.json", "null");
+    expect(run(["all"]), 2, /nuot\.json: must hold a JSON object/);
     write("nuot.json", JSON.stringify({ tests: ["tests/**"] }));
     expect(run(["all"]), 2, /tests has no effect without profile/);
 });
@@ -240,4 +254,66 @@ test("sonar-project.properties names the test files and the issues Sonar ignores
     expect(run(["all"]), 2, /multicriteria "one" needs a ruleKey and a resourceKey/);
     write("nuot.json", JSON.stringify({ complexityLimit: 20 }));
     expect(run(["all"]), 0, /0 findings/);
+});
+
+test("a SonarJS rule that needs types is listed where there are none", (t) => {
+    const { write, run } = fixture(t, { profile: "profile.json" });
+    write(
+        "profile.json",
+        profile(
+            ["typescript", "javascript"].flatMap((language) =>
+                // S2699 is marked as typed and works without types. S4043 does not.
+                ["S4043", "S2699"].map((id) => ({ key: `${language}:${id}`, scope: "ALL" })),
+            ),
+        ),
+    );
+    write("tsconfig.json", JSON.stringify({ include: ["src"] }));
+    const source = "const xs = [3, 1];\nexport const ys = xs.reverse();\n";
+    write("src/a.ts", source);
+    write("src/b.js", source);
+    const js =
+        "not run, needs type information and Nuot has none for JavaScript: javascript:S4043 (sonarjs/no-misleading-array-reverse)";
+    const listed = (stdout: string) =>
+        stdout.split("\n").filter((line) => line.startsWith("not run"));
+    const untyped = run(["all"]);
+    expect(untyped, 0, /0 findings/);
+    assert.deepEqual(listed(untyped.stdout), [
+        'not run, needs type information and "typed" is not set: typescript:S4043 (sonarjs/no-misleading-array-reverse)',
+        js,
+    ]);
+    const typed = { project: ["./tsconfig.json"], canaryFile: "src/a.ts" };
+    write("nuot.json", JSON.stringify({ profile: "profile.json", typed }));
+    const result = run(["all"]);
+    expect(result, 1, /^src\/a\.ts:2:\d+ typescript:S4043 /m);
+    assert.deepEqual(listed(result.stdout), [js]);
+});
+
+test("test globs with braces also leave the duplication scan", (t) => {
+    const settings = { profile: "profile.json", minLines: 5, minTokens: 20 };
+    const { write, run } = fixture(t, settings);
+    write("profile.json", profile([{ key: "javascript:S1764", scope: "MAIN" }]));
+    write("src/a.test.js", nested);
+    write("src/b.spec.js", nested);
+    expect(run(["all"]), 1, /1 clones/);
+    write("nuot.json", JSON.stringify({ ...settings, tests: ["**/*.{test,spec}.js"] }));
+    expect(run(["all"]), 0, /0 clones/);
+});
+
+test("sonar-project.properties is read as Java and SonarQube read it", (t) => {
+    const { write, run } = fixture(t, { profile: "profile.json" });
+    write("profile.json", profile([{ key: "javascript:S1764", scope: "MAIN" }]));
+    write("src/a.js", same);
+    write("app/[id]/tests/deep/b.js", same);
+    for (const text of [
+        "sonar.test.inclusions **/tests/**",
+        "folder=C:\\\\dir\\\\\nsonar.test.inclusions: **/tests/**",
+        "sonar.test.inclusions=**/tests/**\\",
+        "sonar.test.inclu\\\n  sions = **/tests/**",
+        "sonar.test.inclusions=/app/**",
+        "sonar.test.inclusions=app/[id]/**",
+        "sonar.test.inclusions=app/**b.js",
+    ]) {
+        write("sonar-project.properties", text);
+        expect(run(["all"]), 1, /^src\/a\.js.*\nnuot all: 2 files linted, 1 findings/);
+    }
 });

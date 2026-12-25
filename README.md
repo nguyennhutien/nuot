@@ -209,14 +209,16 @@ The profile file lists rule keys. Nuot finds the ESLint rule for each key in the
 - `rule` is optional. Set it for a key Nuot does not know, or to replace the rule Nuot would use.
 - `plugins` records the versions the list was made with. Nuot does not compare them with the installed versions.
 
+Every field except `rule` is required, and an unknown field stops the scan with exit 2.
+
 With a profile, Nuot also reads two settings from `sonar-project.properties` at the Git root:
 
 - `sonar.test.inclusions` lists the test files when `nuot.json` has no `tests`. Nuot does not read `sonar.tests`, so set `tests` if your project names its test folder there.
 - `sonar.issue.ignore.multicriteria` switches a rule off for the files where SonarQube Cloud ignores it.
 
-Rules run with their default options. `complexityLimit` still sets the complexity limit. Complexity and duplication are off for the files in `tests`. Settings under `rules`, `typed.rules` and `overrides` win over the profile. Rules that need type information report nothing until you add `typed`.
+Rules run with their default options. `complexityLimit` still sets the complexity limit. Test files are left out of the duplication scan. Complexity is off for them unless the profile lists `S3776` with the scope `TEST` or `ALL`. Settings under `rules`, `typed.rules` and `overrides` win over the profile.
 
-If a rule in the profile cannot run, for example because the installed plugin does not have it, Nuot leaves it out and goes on. The report lists those keys on a `not run` line with the reason, and the exit status does not change. A rule you name under `rules` still has to exist.
+If a rule in the profile cannot run, Nuot leaves it out and goes on. Reasons are a plugin or rule that is not installed, or a rule that needs type information. Set `typed` for the TypeScript rules. Nuot has no type information for JavaScript files. The report lists those keys on a `not run` line with the reason, and the exit status does not change. A rule you name under `rules` still has to exist.
 
 The last line of the report names the profile and its date. `--patterns` does not read the profile.
 
