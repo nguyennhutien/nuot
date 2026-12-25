@@ -4,6 +4,7 @@ import { readConfig, type ScanConfig } from "../config.ts";
 import { type Finding, newFindings } from "./lint/findings.ts";
 import { loadPlugins } from "./lint/plugins.ts";
 import { patterns } from "./patterns.ts";
+import { type Profile, readProfile } from "./profile.ts";
 import { baselineReader, filesAtHead, mergeBase, repositoryRoot } from "./repository.ts";
 
 interface ScanOptions {
@@ -15,12 +16,27 @@ interface ScanOptions {
     review?: boolean;
 }
 
-async function configuredLinter(root: string, config: ScanConfig, cwd: string) {
+async function configuredLinter({ root, config, profile }: ScanScope, cwd: string) {
     const { createLinter, lint, verifyTyped } = await import("./lint/linter.ts");
-    const linter = createLinter(root, config, await loadPlugins(cwd, config.plugins));
-    if (config.typed) await verifyTyped(linter, config.typed.canaryFile);
     const { sonarKeys } = await import("./lint/sonar-keys.ts");
-    const keys = sonarKeys();
+    const { profileBlocks } = await import("./lint/profile-rules.ts");
+    const plugins = await loadPlugins(cwd, config.plugins);
+    const own = profile?.rules.flatMap(({ key, rule }) => (rule ? [{ key, rule }] : []));
+    const keys = sonarKeys(own);
+    const active = profile?.rules.flatMap((entry) => {
+        const rule = keys.rule(entry.key);
+        return rule ? [{ ...entry, rule }] : [];
+    });
+    const linter = createLinter(
+        root,
+        config,
+        plugins,
+        active && profileBlocks(active, config.tests ?? []),
+    );
+    if (config.typed) {
+        const typed = active ? createLinter(root, config, plugins) : linter;
+        await verifyTyped(typed, config.typed.canaryFile);
+    }
 
     return {
         check: (file: string, source: string) => lint(linter, file, source),
@@ -42,6 +58,7 @@ function patternScan(review?: boolean) {
 interface ScanScope {
     root: string;
     config: ScanConfig;
+    profile: Profile | null;
     base: string | null;
     files: string[];
     basePath: (file: string) => string | null;
@@ -54,14 +71,12 @@ function inScope(file: string, config: ScanConfig) {
     );
 }
 
-async function reportFindings(
-    { root, config, base, files, basePath }: ScanScope,
-    { cwd, patternsOnly, review }: ScanOptions,
-) {
+async function reportFindings(scope: ScanScope, { cwd, patternsOnly, review }: ScanOptions) {
+    const { root, config, base, files, basePath } = scope;
     const baseline = base ? baselineReader(root, base) : null;
     const { check, label } = patternsOnly
         ? patternScan(review)
-        : await configuredLinter(root, config, cwd);
+        : await configuredLinter(scope, cwd);
     let diagnostics = 0;
     let reviews = 0;
     function printFindings(file: string, findings: Finding[]) {
@@ -96,14 +111,26 @@ async function reportFindings(
     return { diagnostics, reviews };
 }
 
+/** With a profile, the duplication scan skips test files, as SonarQube does. */
+function readSettings(root: string, configFile?: string, patternsOnly?: boolean) {
+    const config = readConfig(root, configFile);
+    if (!config.profile || patternsOnly) return { config, profile: null };
+    const profile = readProfile(path.resolve(root, config.profile));
+    const { tests = [] } = config;
+    if (tests.length > 0) {
+        config.overrides = [{ files: tests, duplication: false }, ...config.overrides];
+    }
+    return { config, profile };
+}
+
 export async function runScan(options: ScanOptions) {
     const { cwd, mode, configFile, baseRef, patternsOnly, review } = options;
     const root = repositoryRoot(cwd);
-    const config = readConfig(root, configFile);
+    const { config, profile } = readSettings(root, configFile, patternsOnly);
     const base = mode === "changed" ? mergeBase(root, baseRef ?? config.base) : null;
     const { files: candidates, basePath } = filesAtHead(root, base);
     const files = candidates.filter((file) => inScope(file, config));
-    const scope = { root, config, base, files, basePath };
+    const scope = { root, config, profile, base, files, basePath };
     const { diagnostics, reviews } = await reportFindings(scope, options);
     const clones = patternsOnly
         ? []
@@ -118,8 +145,9 @@ export async function runScan(options: ScanOptions) {
             ? `, ${reviews} for review`
             : ""
         : `, ${clones.length} clones`;
+    const source = profile ? ` Profile: ${profile.name}, ${profile.generated}.` : "";
     console.log(
-        `nuot ${mode}${patternsOnly ? " --patterns" : ""}: ${files.length} files linted, ${diagnostics} findings${suffix}.`,
+        `nuot ${mode}${patternsOnly ? " --patterns" : ""}: ${files.length} files linted, ${diagnostics} findings${suffix}.${source}`,
     );
     return diagnostics || clones.length ? 1 : 0;
 }

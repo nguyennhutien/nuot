@@ -74,9 +74,11 @@ export function sonarKeys(pairs: KeyPair[] = []) {
         rules.set(`javascript:${id}`, rule);
     }
     for (const { key, rule } of pairs) rules.set(key, rule);
-    const keys = new Map(
-        [...rules].map(([key, rule]) => [`${key.slice(0, key.indexOf(":"))} ${rule}`, key]),
-    );
+    const keys = new Map<string, string>();
+    // The pairs come last, so a rule with a derived key too prints the pair's.
+    for (const [key, rule] of [...rules, ...pairs.map(({ key, rule }) => [key, rule])]) {
+        keys.set(`${key.slice(0, key.indexOf(":"))} ${rule}`, key);
+    }
     return {
         rule: (key: string) => rules.get(key),
         key: (file: string, rule: string) => keys.get(`${languageOf(file)} ${rule}`),

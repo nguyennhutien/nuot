@@ -23,6 +23,9 @@ test("a pair from the caller replaces a shipped pair for its language only", () 
     assert.equal(keys.key("a.ts", "unicorn/prefer-at"), undefined);
     assert.equal(keys.key("a.js", "unicorn/prefer-at"), "javascript:S7755");
     assert.equal(keys.rule("typescript:S0"), undefined);
+    const shared = sonarKeys([{ key: "javascript:S1764", rule: "eqeqeq" }]);
+    assert.equal(shared.key("a.js", "eqeqeq"), "javascript:S1764");
+    assert.equal(shared.key("a.ts", "eqeqeq"), "typescript:S1440");
 });
 
 test("rules of plugins Nuot does not ship keep the prefix those plugins document", () => {

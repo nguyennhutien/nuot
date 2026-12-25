@@ -35,6 +35,18 @@ const settings = {
         "sonarjs/no-empty-test-file": "error",
     } as const,
 };
+/** The same rules as a Sonar profile, which has to report the same findings. */
+const profile = {
+    format: 1,
+    name: "Differential",
+    generated: "2026-12-25",
+    rules: ["S1764", "S1125", "S2187"].flatMap((id) =>
+        ["typescript", "javascript"].map((language) => ({
+            key: `${language}:${id}`,
+            scope: "ALL",
+        })),
+    ),
+};
 /** Where the SonarJS README says to switch `no-empty-test-file` on; nuot does it by itself. */
 const testCaseFiles = "**/*.{test,spec,cy}.{js,ts}";
 
@@ -207,5 +219,15 @@ for (const seed of [1, 2, 3, 4, 5]) {
             new RegExp(` ${findings.length} findings, ${clones.length} clones\\.$`),
         );
         assert.equal(run.status, findings.length + clones.length > 0 ? 1 : 0);
+
+        writeFileSync(path.join(root, "profile.json"), JSON.stringify(profile));
+        const { rules: _, ...rest } = settings;
+        writeFileSync(
+            path.join(root, "nuot.json"),
+            JSON.stringify({ ...rest, profile: "profile.json" }),
+        );
+        const second = spawnSync(process.execPath, [cli, "all"], { cwd: root, encoding: "utf8" });
+        const reported = second.stdout.split("\n").filter((line) => /^\S+:\d+:\d+ /.test(line));
+        assert.deepEqual(reported.sort(), findings, second.stderr);
     });
 }

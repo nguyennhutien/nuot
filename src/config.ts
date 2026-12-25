@@ -27,13 +27,28 @@ export interface ScanConfig {
         canaryFile: string;
         rules?: Linter.RulesRecord;
     };
+    /** Path from the Git root to a Sonar profile file. */
+    profile?: string;
+    /** Globs of the files the profile's TEST rules apply to. */
+    tests?: string[];
 }
 
 /** Prefixes nuot registers itself; a config cannot replace them. */
 const builtInPlugins = new Set(["sonarjs", "unicorn", "nuot"]);
 
 /** Keys with no default value; every other key a config can set is one of the defaults. */
-const optionalKeys = new Set(["typed"]);
+const optionalKeys = new Set(["typed", "profile", "tests"]);
+
+function checkProfile({ profile, tests }: ScanConfig) {
+    if (profile !== undefined && (typeof profile !== "string" || profile === "")) {
+        throw new Error("profile must be the path of a profile file");
+    }
+    if (tests === undefined) return;
+    if (!Array.isArray(tests) || tests.some((glob) => typeof glob !== "string")) {
+        throw new Error("tests must be an array of globs");
+    }
+    if (!profile) throw new Error("tests has no effect without profile");
+}
 
 export function readConfig(root: string, configFile?: string): ScanConfig {
     const file = configFile ? path.resolve(configFile) : path.join(root, "nuot.json");
@@ -58,7 +73,7 @@ export function readConfig(root: string, configFile?: string): ScanConfig {
         (key) => !Object.hasOwn(defaults, key) && !optionalKeys.has(key),
     );
     if (unknown !== undefined) throw new Error(`${file}: unknown key "${unknown}"`);
-    const config = { ...defaults, ...settings };
+    const config: ScanConfig = { ...defaults, ...settings };
     for (const [key, modes] of [
         ["complexityMode", ["ratchet", "diagnostic"]],
         ["duplicationMode", ["new", "touched"]],
@@ -86,6 +101,7 @@ export function readConfig(root: string, configFile?: string): ScanConfig {
             throw new Error(`overrides[${index}].duplication must be true or false`);
         }
     });
+    checkProfile(config);
     config.exclude = ["**/node_modules/**", "**/.git/**", "**/dist/**", ...config.exclude];
     for (const key of ["complexityLimit", "minLines", "minTokens"] as const) {
         if (!Number.isSafeInteger(config[key]) || config[key] < 1) {
