@@ -137,10 +137,18 @@ export async function runScan(options: ScanOptions) {
     const { files: candidates, basePath } = filesAtHead(root, base);
     const files = candidates.filter((file) => inScope(file, config));
     const scope = { root, config, profile, base, files, basePath };
-    const { diagnostics, reviews } = await reportFindings(scope, options);
-    const clones = patternsOnly
-        ? []
-        : (await import("./duplication.ts")).duplication(root, config, base, files);
+    const emptyChange = mode === "changed" && files.length === 0;
+    const { diagnostics, reviews } = emptyChange
+        ? { diagnostics: 0, reviews: 0 }
+        : await reportFindings(scope, options);
+    if (emptyChange && !patternsOnly) {
+        console.log("No changed files in scope. Skipped ESLint setup and typed checks.");
+    }
+    // Only touched mode requires a clone to intersect a changed line.
+    const clones =
+        patternsOnly || (emptyChange && config.duplicationMode === "touched")
+            ? []
+            : (await import("./duplication.ts")).duplication(root, config, base, files);
     for (const clone of clones) {
         console.log(
             `${clone.firstFile.name}:${clone.firstFile.start} duplicates ${clone.secondFile.name}:${clone.secondFile.start}`,

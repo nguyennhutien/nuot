@@ -21,6 +21,8 @@ nuot all
 
 `changed` compares the working tree, including staged and untracked source files, with the merge base of the target ref and HEAD. It reports new findings and complexity increases above the limit. An existing violation can stay at the same score or improve.
 
+When no changed files match the scan scope, `changed` still reads the configuration and profile and checks the merge base. It skips ESLint plugins, profile rule resolution and typed checks. Run `nuot all` to check that setup. The default duplication check still compares the project with its baseline. With `"duplicationMode": "touched"`, there are no changed lines to check, so Nuot skips duplication too.
+
 When Git detects a rename and both paths are in scope, Nuot reads the original file at its old path and checks both versions with the rules for the new path. If Git sees an added file, all its findings are new. Moving a declaration between files or rewriting its diagnostic line can also make an existing finding appear new. Duplication uses jscpd's Git baseline, so an unchanged file can be the source of a new copy.
 
 `all` reports existing findings as well. Both commands use the Git root for source paths, including when invoked from a nested workspace. They exit 0 for a clean run, 1 for findings and 2 when the scan could not finish. A missing merge base exits 2. If `changed` finds issues in a file but cannot check its base copy, it prints all findings for the working copy, explains why it could not tell which are new, and exits 2.
@@ -220,7 +222,7 @@ With a profile, Nuot also reads two settings from `sonar-project.properties` at 
 
 Rules run with their default options. `complexityLimit` still sets the complexity limit. Test files are left out of the duplication scan. Complexity is off for them unless the profile lists `S3776` with the scope `TEST` or `ALL`. Settings under `rules`, `typed.rules` and `overrides` win over the profile.
 
-If a rule in the profile cannot run, Nuot leaves it out and goes on. Reasons are a plugin or rule that is not installed, or a rule that needs type information. Set `typed` for the TypeScript rules. Nuot has no type information for JavaScript files. The report lists those keys on a `not run` line with the reason, and the exit status does not change. A rule you name under `rules` still has to exist.
+If a rule in the profile cannot run, Nuot leaves it out and goes on. Reasons are a plugin or rule that is not installed, or a rule that needs type information. Set `typed` for the TypeScript rules. Nuot has no type information for JavaScript files. The report lists those keys on a `not run` line with the reason, and the exit status does not change. When no changed files match, `changed` skips rule resolution and omits that list. A rule you name under `rules` still has to exist.
 
 The last line of the report names the profile and its date. `--patterns` does not read the profile.
 

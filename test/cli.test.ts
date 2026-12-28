@@ -42,6 +42,61 @@ test("all reports existing complexity and changed ratchets from the merge base",
     expect(run(["changed", "--base", "target"], "web"), 1, /Cognitive Complexity from 3/);
 });
 
+test("changed checks settings and the base before skipping an empty scan", (t) => {
+    const scope = { exclude: ["web/generated/**"], duplicationMode: "touched" };
+    const { write, commit, run } = fixture(t, {
+        ...scope,
+        plugins: { demo: "eslint-plugin-not-installed" },
+    });
+    write("web/main.ts", complex(2));
+    commit("nuot.json", "web/main.ts");
+    write("web/generated/output.ts", complex(20));
+    const args = ["changed", "--base", "HEAD"];
+    const empty = run(args, "web");
+    expect(empty, 0, /0 files linted, 0 findings, 0 clones/);
+    assert.match(empty.stdout, /Skipped ESLint setup and typed checks/);
+    const patterns = run([...args, "--patterns", "--review"]);
+    expect(patterns, 0, /0 files linted, 0 findings, 0 for review/);
+    assert.doesNotMatch(patterns.stdout, /ESLint/);
+    expect(run(["changed", "--base", "missing"]), 2, /Cannot find a merge base/);
+    expect(run(["all"]), 2, /Cannot load plugin "demo"/);
+    write("nuot.json", JSON.stringify({ ...scope, profile: "missing.json" }));
+    expect(run(args), 2, /missing\.json/);
+    write("nuot.json", JSON.stringify({ ...scope, complexityLimit: 0 }));
+    expect(run(args), 2, /complexityLimit must be a positive integer/);
+    write("nuot.json", JSON.stringify({ ...scope, complexityLimit: 1 }));
+    write("web/new.ts", complex(3));
+    expect(run(args), 1, /web\/new\.ts:1:.*Cognitive Complexity from 3/);
+});
+
+test("only touched duplication skips its scratch directory for an empty change", (t) => {
+    const { root, write, commit } = fixture(t);
+    commit("nuot.json");
+    const missing = `${root}/missing`;
+    const scan = () =>
+        spawnSync(process.execPath, [cli, "changed", "--base", "HEAD"], {
+            cwd: root,
+            env: { ...process.env, TMPDIR: missing, TMP: missing, TEMP: missing },
+            encoding: "utf8",
+        });
+    expect(scan(), 2, /mkdtemp/);
+    write("nuot.json", JSON.stringify({ duplicationMode: "touched" }));
+    expect(scan(), 0, /0 files linted, 0 findings, 0 clones/);
+});
+
+test("changed defers the typed canary only while no files match", (t) => {
+    const { write, commit, run } = fixture(t, {
+        typed: { project: ["./missing.json"], canaryFile: "src/main.ts" },
+    });
+    write("src/main.ts", complex(2));
+    commit("nuot.json", "src/main.ts");
+    const args = ["changed", "--base", "HEAD"];
+    expect(run(args), 0, /Skipped ESLint setup and typed checks/);
+    expect(run(["all"]), 2, /Cannot lint src\/main\.ts/);
+    write("src/new.ts", complex(3));
+    expect(run(args), 2, /Cannot lint src\/main\.ts/);
+});
+
 test("changed ratchets complexity across a committed rename from a nested workspace", (t) => {
     const { git, write, commit, run } = fixture(t, { complexityLimit: 2 });
     write("web/old name.ts", complex(4));
