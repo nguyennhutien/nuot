@@ -50,13 +50,13 @@
   "devDependencies": {
     "eslint-plugin-sonarjs": "4.2.3",
     "eslint-plugin-unicorn": "80.0.0",
-    "@biomejs/biome": "2.6.10",
+    "@biomejs/biome": "2.6.11",
     "@eslint/js": "10.0.1",
     "eslint-plugin-redos": "4.6.2",
-    "lefthook": "2.3.2",
+    "lefthook": "2.3.3",
     "markdownlint-cli": "0.50.1",
-    "prettier": "3.10.2",
-    "@types/node": "22.20.7"
+    "prettier": "3.10.3",
+    "@types/node": "22.20.8"
   },
   "repository": {
     "type": "git",
