@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, type SpawnSyncReturns, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, URL } from "node:url";
 import { patternCases, patternIds } from "../scripts/pattern-cases.ts";
@@ -42,6 +43,72 @@ test("all reports existing complexity and changed ratchets from the merge base",
     expect(run(["changed", "--base", "target"], "web"), 1, /Cognitive Complexity from 3/);
 });
 
+test("changed checks settings and the base before skipping an empty scan", (t) => {
+    const scope = { exclude: ["web/generated/**"], duplicationMode: "touched" };
+    const { write, commit, run } = fixture(t, {
+        ...scope,
+        plugins: { demo: "eslint-plugin-not-installed" },
+    });
+    write("web/main.ts", complex(2));
+    commit("nuot.json", "web/main.ts");
+    write("web/generated/output.ts", complex(20));
+    const args = ["changed", "--base", "HEAD"];
+    const empty = run(args, "web");
+    expect(empty, 0, /0 files linted, 0 findings, 0 clones/);
+    assert.match(empty.stdout, /Skipped ESLint setup and typed checks/);
+    const patterns = run([...args, "--patterns", "--review"]);
+    expect(patterns, 0, /0 files linted, 0 findings, 0 for review/);
+    assert.doesNotMatch(patterns.stdout, /ESLint/);
+    expect(run(["changed", "--base", "missing"]), 2, /Cannot find a merge base/);
+    expect(run(["all"]), 2, /Cannot load plugin "demo"/);
+    write("nuot.json", JSON.stringify({ ...scope, profile: "missing.json" }));
+    expect(run(args), 2, /missing\.json/);
+    write("nuot.json", JSON.stringify({ ...scope, complexityLimit: 0 }));
+    expect(run(args), 2, /complexityLimit must be a positive integer/);
+    write("nuot.json", JSON.stringify({ ...scope, complexityLimit: 1 }));
+    write("web/new.ts", complex(3));
+    expect(run(args), 1, /web\/new\.ts:1:.*Cognitive Complexity from 3/);
+});
+
+test("only touched duplication skips its scratch directory for an empty change", (t) => {
+    const { root, write, commit } = fixture(t);
+    commit("nuot.json");
+    const missing = `${root}/missing`;
+    const scan = () =>
+        spawnSync(process.execPath, [cli, "changed", "--base", "HEAD"], {
+            cwd: root,
+            env: { ...process.env, TMPDIR: missing, TMP: missing, TEMP: missing },
+            encoding: "utf8",
+        });
+    expect(scan(), 2, /mkdtemp/);
+    write("nuot.json", JSON.stringify({ duplicationMode: "touched" }));
+    expect(scan(), 0, /0 files linted, 0 findings, 0 clones/);
+});
+
+test("an empty change ignores clones already in the default duplication baseline", (t) => {
+    const { write, commit, run } = fixture(t, { minLines: 6, minTokens: 30 });
+    const block = complex(10);
+    write("src/a.ts", block);
+    write("src/b.ts", block);
+    commit("nuot.json", "src/a.ts", "src/b.ts");
+
+    expect(run(["all"]), 1, /2 files linted, 0 findings, 1 clones/);
+    expect(run(["changed", "--base", "HEAD"]), 0, /0 files linted, 0 findings, 0 clones/);
+});
+
+test("changed defers the typed canary only while no files match", (t) => {
+    const { write, commit, run } = fixture(t, {
+        typed: { project: ["./missing.json"], canaryFile: "src/main.ts" },
+    });
+    write("src/main.ts", complex(2));
+    commit("nuot.json", "src/main.ts");
+    const args = ["changed", "--base", "HEAD"];
+    expect(run(args), 0, /Skipped ESLint setup and typed checks/);
+    expect(run(["all"]), 2, /Cannot lint src\/main\.ts/);
+    write("src/new.ts", complex(3));
+    expect(run(args), 2, /Cannot lint src\/main\.ts/);
+});
+
 test("changed ratchets complexity across a committed rename from a nested workspace", (t) => {
     const { git, write, commit, run } = fixture(t, { complexityLimit: 2 });
     write("web/old name.ts", complex(4));
@@ -55,7 +122,7 @@ test("changed ratchets complexity across a committed rename from a nested worksp
 });
 
 test("changed reports a new clone across source roots and ignores it once in the base", (t) => {
-    const { write, commit, run } = fixture(t, { minLines: 6, minTokens: 30 });
+    const { root, write, commit, run } = fixture(t, { minLines: 6, minTokens: 30 });
     const block =
         "export function duplicate(input: number) {\n" +
         Array.from({ length: 15 }, (_, index) => `  input += Math.max(input, ${index});\n`).join(
@@ -73,7 +140,30 @@ test("changed reports a new clone across source roots and ignores it once in the
     write("nuot.json", JSON.stringify({ minLines: 6, minTokens: 30, duplicationMode: "touched" }));
     expect(run(["changed", "--base", "HEAD"]), 0, /1 files linted, 0 findings, 0 clones/);
     write("packages/example.ts", block.replace("  return input;", "  return input + 1;"));
+    write("web/unrelated.ts", "export const value = 1;\n");
+    const trace = path.join(root, ".git", "events.json");
+    const touched = spawnSync(process.execPath, [cli, "changed", "--base", "HEAD"], {
+        cwd: path.join(root, "web"),
+        env: { ...process.env, GIT_TRACE2_EVENT: trace },
+        encoding: "utf8",
+    });
+    expect(touched, 1, /duplicates /);
+    const paths = readFileSync(trace, "utf8")
+        .trim()
+        .split("\n")
+        .flatMap((line) => {
+            const event: { event: string; argv?: string[] } = JSON.parse(line);
+            return event.event === "start" && event.argv?.includes("diff")
+                ? event.argv.filter((arg) => arg.startsWith(":(literal)"))
+                : [];
+        });
+    assert.deepEqual(paths, [":(literal)packages/example.ts"]);
+
+    write("packages/example.ts", block);
+    write("web/example.ts", block.replace("  return input;", "  return input + 1;"));
     expect(run(["changed", "--base", "HEAD"]), 1, /duplicates /);
+    write("web/example.ts", block);
+    expect(run(["changed", "--base", "HEAD"]), 0, /1 files linted, 0 findings, 0 clones/);
 });
 
 test("the typed canary and the project lint both report through the same parser config", (t) => {
