@@ -17,7 +17,12 @@ interface ScanOptions {
     review?: boolean;
 }
 
-async function configuredLinter({ root, config, profile }: ScanScope, cwd: string) {
+async function configuredLinter(
+    scope: ScanScope,
+    cwd: string,
+    baseline: ReturnType<typeof baselineReader> | null,
+) {
+    const { root, config, profile } = scope;
     const { createLinter, lint, verifyTyped } = await import("./lint/linter.ts");
     const { sonarKeys } = await import("./lint/sonar-keys.ts");
     const { profileBlocks, resolveProfile } = await import("./lint/profile-rules.ts");
@@ -25,21 +30,47 @@ async function configuredLinter({ root, config, profile }: ScanScope, cwd: strin
     const own = profile?.rules.flatMap(({ key, rule }) => (rule ? [{ key, rule }] : []));
     const keys = sonarKeys(own);
     const resolved = profile && resolveProfile(profile.rules, keys, plugins, config.typed);
-    const linter = createLinter(
-        root,
-        config,
-        plugins,
+    const blocks =
         profile && resolved
             ? profileBlocks(resolved.active, profile.tests, profile.ignored)
-            : undefined,
-    );
+            : undefined;
+    const linter = createLinter(root, config, plugins, blocks);
+    let failure: { file: string; error: unknown } | undefined;
+    let original = linter;
+    let files = scope.files;
     if (config.typed) {
         const typed = resolved ? createLinter(root, config, plugins) : linter;
-        await verifyTyped(typed, config.typed.canaryFile);
+        await verifyTyped(typed, root, config.typed);
+        if (baseline) {
+            const { typedChanges } = await import("./lint/typed-changes.ts");
+            const result = typedChanges(
+                root,
+                config.typed.project,
+                files,
+                scope.basePath,
+                baseline,
+            );
+            if (result?.failure) {
+                // Report the working copy before failing the comparison.
+                failure = result.failure;
+                files = [failure.file];
+            } else if (result) {
+                const changed = new Set(files);
+                files = filesAtHead(root, null).files.filter(
+                    (file) =>
+                        inScope(file, config) &&
+                        (changed.has(file) || result.affected.has(path.resolve(root, file))),
+                );
+                original = createLinter(root, config, plugins, blocks, result.programs);
+            }
+        }
     }
 
     return {
-        check: (file: string, source: string) => lint(linter, file, source),
+        files,
+        failure,
+        check: (file: string, source: string, base = false) =>
+            lint(base ? original : linter, file, source),
         /** The Sonar key with the rule in brackets, or the rule alone when it has no key. */
         label(file: string, rule: string) {
             const key = keys.key(file, rule);
@@ -49,8 +80,10 @@ async function configuredLinter({ root, config, profile }: ScanScope, cwd: strin
     };
 }
 
-function patternScan(review?: boolean) {
+function patternScan(files: string[], review?: boolean) {
     return {
+        files,
+        failure: undefined,
         check: (file: string, source: string) => patterns(file, source, review),
         label: (_file: string, rule: string) => rule,
         notRun: undefined,
@@ -74,11 +107,13 @@ function inScope(file: string, config: ScanConfig) {
 }
 
 async function reportFindings(scope: ScanScope, { cwd, patternsOnly, review }: ScanOptions) {
-    const { root, config, base, files, basePath } = scope;
+    const { root, config, base, basePath } = scope;
     const baseline = base ? baselineReader(root, base) : null;
-    const { check, label, notRun } = patternsOnly
-        ? patternScan(review)
-        : await configuredLinter(scope, cwd);
+    const { files, failure, check, label, notRun } = patternsOnly
+        ? patternScan(scope.files, review)
+        : await configuredLinter(scope, cwd, baseline);
+    const originalFor = (previous: string | null) =>
+        previous && inScope(previous, config) ? baseline?.(previous) : null;
     let diagnostics = 0;
     let reviews = 0;
     function printFindings(file: string, findings: Finding[]) {
@@ -94,15 +129,16 @@ async function reportFindings(scope: ScanScope, { cwd, patternsOnly, review }: S
     for (const file of files) {
         const source = readFileSync(path.join(root, file), "utf8");
         const head = await check(file, source);
-        if (head.length === 0) continue;
         let findings = head;
         try {
+            if (failure) throw failure.error;
+            if (head.length === 0) continue;
             const previous = basePath(file);
-            const original = previous && inScope(previous, config) ? baseline?.(previous) : null;
+            const original = originalFor(previous);
             if (base && previous && original != null) {
                 findings = newFindings(
                     head,
-                    await check(file, original),
+                    await check(file, original, true),
                     config.complexityMode,
                     referenceLines(original, source),
                 );
@@ -119,7 +155,7 @@ async function reportFindings(scope: ScanScope, { cwd, patternsOnly, review }: S
     for (const [reason, rules] of notRun ?? []) {
         console.log(`not run, ${reason}: ${rules.join(", ")}`);
     }
-    return { diagnostics, reviews };
+    return { diagnostics, reviews, linted: files.length };
 }
 
 /** With a profile, the duplication scan skips test files, as SonarQube does. */
@@ -144,8 +180,8 @@ export async function runScan(options: ScanOptions) {
     const files = candidates.filter((file) => inScope(file, config));
     const scope = { root, config, profile, base, files, basePath };
     const emptyChange = mode === "changed" && files.length === 0;
-    const { diagnostics, reviews } = emptyChange
-        ? { diagnostics: 0, reviews: 0 }
+    const { diagnostics, reviews, linted } = emptyChange
+        ? { diagnostics: 0, reviews: 0, linted: 0 }
         : await reportFindings(scope, options);
     if (emptyChange && !patternsOnly) {
         console.log("No changed files in scope. Skipped ESLint setup and typed checks.");
@@ -167,7 +203,7 @@ export async function runScan(options: ScanOptions) {
         : `, ${clones.length} clones`;
     const source = profile ? ` Profile: ${profile.name}, ${profile.generated}.` : "";
     console.log(
-        `nuot ${mode}${patternsOnly ? " --patterns" : ""}: ${files.length} files linted, ${diagnostics} findings${suffix}.${source}`,
+        `nuot ${mode}${patternsOnly ? " --patterns" : ""}: ${linted} files linted, ${diagnostics} findings${suffix}.${source}`,
     );
     return diagnostics || clones.length ? 1 : 0;
 }

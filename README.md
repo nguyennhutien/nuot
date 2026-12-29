@@ -4,7 +4,7 @@
 
 JavaScript and TypeScript code quality checks for cognitive complexity, duplicated blocks, and optional ESLint rules. Run it on changed code or across the project.
 
-The answer comes on your machine, before the change reaches a pull request. Only the lines you changed are judged; the code that was already there is left alone.
+The answer comes on your machine, before the change reaches a pull request. Use `changed` to catch findings your edits introduce, including in code that uses a type you changed.
 
 In Vietnamese, _nuột_ means smooth, with nothing sticking out.
 
@@ -166,6 +166,10 @@ that overlap added or edited lines, including clones already present in the base
 The defaults are `"ratchet"` and `"new"`, respectively.
 
 To enable typed rules, add `typed` with a `project` array of TSConfig paths, a `canaryFile` belonging to one of those projects, and a `rules` object. Nuot uses the type-aware `sonarjs/no-selector-parameter` rule in this mode and checks it against a deliberate violation before scanning.
+
+With `typed`, `changed` also checks TypeScript files in scope that import a changed type, directly or through other modules. The file count includes these checks. A widely used type can make the scan take longer and use more memory. Nuot skips these extra checks when TypeScript can tell from each edited file that its declarations stayed the same. It still checks importers of a file with a `private` member because another file can read its type through indexed access such as `Box["value"]`.
+
+JavaScript modules can supply or re-export types. Nuot checks their TypeScript importers even when you edit only JavaScript. It compares the edited JavaScript and TypeScript files in scope with their versions at the merge base. Both checks use your current TSConfig and installed dependencies. Run `nuot all` after deleting a module or changing dependencies, project settings or types outside the scan scope.
 
 To check array callback arity, set `"nuot/array-callback-arity": "error"` in
 `typed.rules`. The rule starts with Unicorn's iterator findings and checks

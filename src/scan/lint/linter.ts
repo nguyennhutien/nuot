@@ -1,7 +1,10 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import parser from "@typescript-eslint/parser";
 import { ESLint, type Linter } from "eslint";
 import sonarjs from "eslint-plugin-sonarjs";
 import unicorn from "eslint-plugin-unicorn";
+import type { Program } from "typescript";
 import type { ScanConfig } from "../../config.ts";
 import { activeLintRules, patternRules } from "../patterns.ts";
 import { complexity, type Finding, sourceLines } from "./findings.ts";
@@ -36,6 +39,7 @@ export function createLinter(
     config: ScanConfig,
     plugins: Record<string, ESLint.Plugin> = {},
     profile?: Linter.Config[],
+    programs?: Program[],
 ) {
     const typed = config.typed;
     // `complexityLimit` sets this one.
@@ -69,7 +73,7 @@ export function createLinter(
                           files: [typedExtensions],
                           languageOptions: {
                               parserOptions: {
-                                  project: typed.project,
+                                  ...(programs ? { programs } : { project: typed.project }),
                                   tsconfigRootDir: root,
                                   disallowAutomaticSingleRunInference: true,
                               },
@@ -152,7 +156,11 @@ export async function lint(linter: ESLint, file: string, source: string): Promis
         }));
 }
 
-export async function verifyTyped(linter: ESLint, file: string) {
+export async function verifyTyped(
+    linter: ESLint,
+    root: string,
+    { canaryFile: file, project }: NonNullable<ScanConfig["typed"]>,
+) {
     const findings = await lint(
         linter,
         file,
@@ -165,4 +173,13 @@ export async function verifyTyped(linter: ESLint, file: string) {
             `Typed rule canary did not report on ${file}. Check the TSConfig and TypeScript versions.`,
         );
     }
+    // The parser caches the probe in its watch program. Restore the real
+    // exports before another file can import them.
+    const filePath = path.resolve(root, file);
+    parser.parseForESLint(readFileSync(filePath, "utf8"), {
+        filePath,
+        project,
+        tsconfigRootDir: root,
+        disallowAutomaticSingleRunInference: true,
+    });
 }

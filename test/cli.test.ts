@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, type SpawnSyncReturns, spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, rmdirSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, URL } from "node:url";
@@ -936,6 +936,264 @@ report
     assert.match(extra.stdout, /1 findings/);
     write("a.js", source.replace("first", "replacement"));
     expect(run(args), 1, /S4144 .*line 1\./);
+});
+
+const typedSettings = {
+    typed: { project: ["./tsconfig.json"], canaryFile: "src/index.ts" },
+    duplicationMode: "touched",
+};
+
+test("changed compares importers with the types at each revision", (t) => {
+    const { write, commit, run } = fixture(t, typedSettings);
+    const importer = `import type { Flags } from "./api";
+export function pick(a: string, upper: Flags["upper"]) {
+    return upper ? a.toUpperCase() : a.toLowerCase();
+}
+export function old(n: number, sign: boolean) {
+    return sign ? Math.abs(n) : Math.floor(n);
+}
+`;
+    write("tsconfig.json", JSON.stringify({ include: ["src"] }));
+    write("src/types.ts", "export interface Flags { upper: string }");
+    write("src/api.ts", 'export type { Flags } from "./types";');
+    write("src/index.ts", importer);
+    write("src/other.ts", "export const unrelated = 1;");
+    commit("tsconfig.json", "src/types.ts", "src/api.ts", "src/index.ts", "src/other.ts");
+    expect(run(["all"]), 1, /1 findings/);
+    write("src/types.ts", "export interface Flags { upper: boolean }");
+    expect(run(["all"]), 1, /2 findings/);
+    const args = ["changed", "--base", "HEAD"];
+    for (const suffix of ["", "// edited\n"]) {
+        write("src/index.ts", importer + suffix);
+        const result = run(args, "src");
+        expect(result, 1, /src\/index.ts:3:.*S2301/);
+        assert.match(result.stdout, /3 files linted, 1 findings/);
+    }
+    expect(run([...args, "--patterns"]), 0, /2 files linted/);
+});
+
+const selector = `export function pick(text: string, upper: typeof flag): string {
+    return upper ? text.toUpperCase() : text.toLowerCase();
+}
+`;
+
+test("changed follows a type through a JavaScript re-export", (t) => {
+    const { write, commit, run } = fixture(t, typedSettings);
+    write("tsconfig.json", JSON.stringify({ include: ["src"] }));
+    write("src/types.ts", 'export const flag: string = "x";');
+    write("src/bridge.js", 'export { flag } from "./types";');
+    write("src/index.ts", `import { flag } from "./bridge.js";\n${selector}`);
+    commit("tsconfig.json", "src/types.ts", "src/bridge.js", "src/index.ts");
+    expect(run(["all"]), 0, /0 findings/);
+    write("src/types.ts", "export const flag: boolean = true;");
+    const all = run(["all"]);
+    expect(all, 1, /src\/index.ts:3:12 .*S2301/);
+    const changed = run(["changed", "--base", "HEAD"], "src");
+    expect(changed, 1, /2 files linted, 1 findings/);
+    assert.equal(changed.stdout.split("\n")[0], all.stdout.split("\n")[0]);
+});
+
+test("changed excludes existing findings when JavaScript supplies a type", (t) => {
+    const { write, commit, run } = fixture(t, typedSettings);
+    const source = `import { flag } from "./flag.js";\n${selector}export const marker = 1;`;
+    write("tsconfig.json", JSON.stringify({ include: ["src"] }));
+    write("src/flag.js", "export let flag = false;");
+    write("src/index.ts", source);
+    commit("tsconfig.json", "src/flag.js", "src/index.ts");
+    const before = run(["all"]);
+    expect(before, 1, /S2301/);
+    write("src/index.ts", source.replace("marker = 1", "marker = 2"));
+    assert.equal(run(["all"]).stdout, before.stdout);
+    expect(run(["changed", "--base", "HEAD"]), 0, /0 findings/);
+});
+
+test("changed compares JavaScript exports at each revision even with a TypeScript edit", (t) => {
+    const { write, commit, run } = fixture(t, typedSettings);
+    const source = `import { flag } from "./flag.js";\n${selector}export const marker = 1;`;
+    write("tsconfig.json", JSON.stringify({ include: ["src"] }));
+    write("src/flag.js", 'export let flag = "x";');
+    write("src/index.ts", source);
+    commit("tsconfig.json", "src/flag.js", "src/index.ts");
+    expect(run(["all"]), 0, /0 findings/);
+    write("src/flag.js", "export let flag = false;");
+    const all = run(["all"]);
+    expect(all, 1, /src\/index.ts:3:12 .*S2301/);
+    for (const text of [source.replace("marker = 1", "marker = 2"), source]) {
+        write("src/index.ts", text);
+        const changed = run(["changed", "--base", "HEAD"]);
+        expect(changed, 1, /2 files linted, 1 findings/);
+        assert.equal(changed.stdout.split("\n")[0], all.stdout.split("\n")[0]);
+    }
+});
+
+test("a typed rename still resolves the original import after its directory disappears", (t) => {
+    const { root, git, write, commit, run } = fixture(t, typedSettings);
+    write("tsconfig.json", JSON.stringify({ include: ["src"] }));
+    write("src/old/flags.ts", "export const flag: boolean = true;");
+    const source = `import { flag } from "./old/flags";\n${selector}`;
+    write("src/index.ts", source);
+    commit("tsconfig.json", "src/old/flags.ts", "src/index.ts");
+    const before = run(["all"]);
+    expect(before, 1, /S2301/);
+    git("mv", "src/old/flags.ts", "src/flags.ts");
+    write("src/index.ts", source.replace("./old/flags", "./flags"));
+    const args = ["changed", "--base", "HEAD"];
+    expect(run(args), 0, /2 files linted, 0 findings/);
+    rmdirSync(path.join(root, "src/old"));
+    assert.equal(run(["all"]).stdout, before.stdout);
+    expect(run(args), 0, /2 files linted, 0 findings/);
+});
+
+test("a typed rename keeps its original diagnostics and checks new imports", (t) => {
+    const { git, write, commit, run } = fixture(t, typedSettings);
+    write("tsconfig.json", JSON.stringify({ include: ["src"] }));
+    write("src/index.ts", "export const n = 1;");
+    const code = `export function pick(a: string, upper: boolean) {
+    return upper ? a.toUpperCase() : a.toLowerCase();
+}
+`;
+    write("src/old.ts", code);
+    commit("tsconfig.json", "src/index.ts", "src/old.ts");
+    git("mv", "src/old.ts", "src/new.ts");
+    expect(run(["changed", "--base", "HEAD"]), 0, /1 files linted, 0 findings/);
+});
+
+test("an importer reads the current exports of the typed canary file", (t) => {
+    const { write, commit, run } = fixture(t, typedSettings);
+    write("tsconfig.json", JSON.stringify({ include: ["src"] }));
+    write("src/index.ts", "export type Flag = string;");
+    write(
+        "src/a.ts",
+        `import type { Flag } from "./index";
+export function pick(a: string, upper: Flag) {
+    return upper ? a.toUpperCase() : a.toLowerCase();
+}
+`,
+    );
+    commit("tsconfig.json", "src/index.ts", "src/a.ts");
+    write("src/index.ts", "export type Flag = boolean;");
+    expect(run(["changed", "--base", "HEAD"]), 1, /src\/a.ts:3:.*S2301/);
+});
+
+test("a new module can resolve an existing import without changing the importer", (t) => {
+    const { write, commit, run } = fixture(t, typedSettings);
+    write("tsconfig.json", JSON.stringify({ include: ["src"] }));
+    write(
+        "src/index.ts",
+        `import type { Flag } from "./flags";
+export function pick(a: string, upper: Flag) {
+    return upper ? a.toUpperCase() : a.toLowerCase();
+}
+`,
+    );
+    commit("tsconfig.json", "src/index.ts");
+    write("src/flags.ts", "export type Flag = boolean;");
+    expect(run(["changed", "--base", "HEAD"]), 1, /2 files linted, 1 findings/);
+});
+
+test("changed follows indexed access to a private field whose type disappears from declarations", (t) => {
+    const { write, commit, run } = fixture(t, typedSettings);
+    write("tsconfig.json", JSON.stringify({ include: ["src"] }));
+    write("src/bridge.ts", "export class Bridge { private value!: string; }");
+    write(
+        "src/index.ts",
+        `import type { Bridge } from "./bridge";
+export function pick(text: string, upper: Bridge["value"]) {
+    return upper ? text.toUpperCase() : text.toLowerCase();
+}
+`,
+    );
+    commit("tsconfig.json", "src/bridge.ts", "src/index.ts");
+    expect(run(["all"]), 0, /0 findings/);
+    write("src/bridge.ts", "export class Bridge { private value!: boolean; }");
+    const all = run(["all"]);
+    expect(all, 1, /src\/index.ts:3:12 .*S2301/);
+    const changed = run(["changed", "--base", "HEAD"]);
+    expect(changed, 1, /2 files linted, 1 findings/);
+    assert.equal(changed.stdout.split("\n")[0], all.stdout.split("\n")[0]);
+});
+
+test("a typed implementation change with identical declarations skips importers", (t) => {
+    const { write, commit, run } = fixture(t, typedSettings);
+    write("tsconfig.json", JSON.stringify({ include: ["src"] }));
+    write("src/index.ts", 'export { n } from "./values";');
+    write("src/values.ts", "export const n: number = 1;");
+    commit("tsconfig.json", "src/index.ts", "src/values.ts");
+    write("src/values.ts", "// private implementation detail\nexport const n: number = 2;");
+    expect(run(["changed", "--base", "HEAD"]), 0, /1 files linted, 0 findings/);
+});
+
+test("an import that first resolves after a rename can introduce a typed finding", (t) => {
+    const { git, write, commit, run } = fixture(t, typedSettings);
+    write("tsconfig.json", JSON.stringify({ include: ["src"] }));
+    write(
+        "src/index.ts",
+        `import type { Flag } from "./flags";
+export function pick(a: string, upper: Flag) {
+    return upper ? a.toUpperCase() : a.toLowerCase();
+}
+`,
+    );
+    write("src/old.ts", "export type Flag = boolean;");
+    commit("tsconfig.json", "src/index.ts", "src/old.ts");
+    git("mv", "src/old.ts", "src/flags.ts");
+    expect(run(["changed", "--base", "HEAD"]), 1, /2 files linted, 1 findings/);
+});
+
+test("typed comparison gives explicit projects precedence over matching globs", (t) => {
+    const { write, commit, run } = fixture(t, {
+        ...typedSettings,
+        typed: { ...typedSettings.typed, project: ["tsconfig.*.json", "tsconfig.json"] },
+    });
+    for (const [file, name] of [
+        ["tsconfig.json", "flags"],
+        ["tsconfig.build.json", "other"],
+    ]) {
+        write(
+            file,
+            JSON.stringify({
+                include: ["src"],
+                compilerOptions: { paths: { flags: [`./src/${name}.ts`] } },
+            }),
+        );
+    }
+    write(
+        "src/index.ts",
+        `import type { Flag } from "flags";
+export function pick(a: string, upper: Flag) {
+    return upper ? a.toUpperCase() : a.toLowerCase();
+}
+`,
+    );
+    write("src/flags.ts", "export type Flag = string;");
+    write("src/other.ts", "export type Flag = boolean;");
+    commit(".");
+    expect(run(["all"]), 0, /0 findings/);
+    write("src/flags.ts", "export type Flag = boolean;");
+    expect(run(["changed", "--base", "HEAD"]), 1, /src\/index.ts:3:.*S2301/);
+});
+
+test("typed comparison keeps head findings when a base blob is unavailable", (t) => {
+    const { root, git, write, commit, run } = fixture(t, typedSettings);
+    write("tsconfig.json", JSON.stringify({ include: ["src"] }));
+    write("src/index.ts", "export const value = 0;");
+    commit(".");
+    write(
+        "src/index.ts",
+        `export function pick(a: string, upper: boolean) {
+    return upper ? a.toUpperCase() : a.toLowerCase();
+}
+`,
+    );
+    git("add", "src/index.ts");
+    const oid = git("rev-parse", "HEAD:src/index.ts").toString().trim();
+    const blob = path.join(root, ".git", "objects", oid.slice(0, 2), oid.slice(2));
+    renameSync(blob, `${blob}.missing`);
+    const result = run(["changed", "--base", "HEAD"]);
+    assert.equal(result.status, 2);
+    assert.match(result.stdout, /src\/index.ts:2:.*S2301/);
+    assert.match(result.stderr, /Incomplete scan.*base/);
+    assert.doesNotMatch(result.stdout, /files linted/);
 });
 
 test("adding a final LF preserves a reference on the last line", (t) => {
