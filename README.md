@@ -19,7 +19,7 @@ nuot changed --base origin/main
 nuot all
 ```
 
-`changed` compares the working tree, including staged and untracked source files, with the merge base of the target ref and HEAD. It reports new findings and complexity increases above the limit. An existing violation can stay at the same score or improve.
+`changed` compares the working tree, including staged and untracked source files, with the merge base of the target ref and HEAD. It reports new findings and complexity increases above the limit. An existing violation can stay at the same score or improve. When a SonarJS message refers to another line in the file, Nuot follows that line through insertions and deletions. The comparison recognizes JavaScript line endings, including Unicode line and paragraph separators.
 
 When no changed files match the scan scope, `changed` still reads the configuration and profile and checks the merge base. It skips ESLint plugins, profile rule resolution and typed checks. Run `nuot all` to check that setup. The default duplication check still compares the project with its baseline. With `"duplicationMode": "touched"`, there are no changed lines to check, so Nuot skips duplication too.
 

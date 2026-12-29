@@ -96,6 +96,7 @@ export function changedRanges(
         "--no-textconv",
         "--no-renames",
         "-U0",
+        "--inter-hunk-context=0",
         base,
         "--",
         `:(literal)${file}`,

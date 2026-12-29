@@ -885,3 +885,113 @@ test("changed compares the source line after each JavaScript line ending", (t) =
         for (const line of [2, 3, 4]) assert.ok(result.stdout.includes(`page.ts:${line}:`));
     }
 });
+
+test("changed follows SonarJS line references across insertions and deletions", (t) => {
+    const { write, commit, run } = fixture(t, {
+        rules: {
+            "sonarjs/no-identical-functions": "error",
+            "sonarjs/no-duplicated-branches": "error",
+            "sonarjs/no-identical-conditions": "error",
+            "sonarjs/no-element-overwrite": "error",
+            "sonarjs/call-argument-line": "error",
+        },
+    });
+    const body = `(n) {
+    const x = Math.abs(n);
+    const y = Math.round(x);
+    const z = Math.sqrt(y);
+    return z + 1;
+}`;
+    const source = `function first${body}
+function second${body}
+function branch(n) {
+    if (n === 1) {
+        report(n);
+        return 1;
+    } else if (n === 2) {
+        report(n);
+        return 1;
+    } else if (n === 1) {
+        return 2;
+    }
+    return 0;
+}
+items[0] = 1;
+items[0] = 2;
+report
+(42);
+`;
+    const args = ["changed", "--base", "HEAD"];
+    write("a.js", source);
+    commit("a.js");
+    expect(run(["all"]), 1, /5 findings/);
+    write("a.js", `// heading\n${source}`);
+    expect(run(args), 0, /0 findings/);
+    commit("a.js");
+    write("a.js", source);
+    expect(run(args), 0, /0 findings/);
+    write("a.js", `${source}function third${body}`);
+    const extra = run(args);
+    expect(extra, 1, /S4144 .*line 1\./);
+    assert.match(extra.stdout, /1 findings/);
+    write("a.js", source.replace("first", "replacement"));
+    expect(run(args), 1, /S4144 .*line 1\./);
+});
+
+test("adding a final LF preserves a reference on the last line", (t) => {
+    const { write, commit, run } = fixture(t, {
+        rules: { "sonarjs/no-element-overwrite": "error" },
+        duplicationMode: "touched",
+    });
+    const writes = "items[0] = 1; items[0] = 2;";
+    write("a.js", writes);
+    commit("a.js");
+    write("a.js", `${writes}\n`);
+    expect(run(["all"]), 1, /S4143 .*line 1\./);
+    expect(run(["changed", "--base", "HEAD"]), 0, /0 findings/);
+});
+
+for (const mode of ["binary", "color"]) {
+    test(`changed follows references when Git displays a ${mode} diff`, (t) => {
+        const { git, write, commit, run } = fixture(t, {
+            rules: { "sonarjs/no-element-overwrite": "error" },
+            duplicationMode: "touched",
+        });
+        if (mode === "binary") write(".gitattributes", "*.js -diff\n");
+        else git("config", "color.diff", "always");
+        const writes = "items[0] = 1;\nitems[0] = 2;\n";
+        write("a.js", writes);
+        commit("a.js");
+        const args = ["changed", "--base", "HEAD"];
+        write("a.js", `// heading\n${writes}`);
+        expect(run(args), 0, /0 findings/);
+        write("a.js", writes.replace("= 1;", "= 3;"));
+        expect(run(args), 1, /S4143 .*line 1\./);
+    });
+}
+
+test("changed follows line references across JavaScript line endings", (t) => {
+    const { write, commit, run } = fixture(t, {
+        rules: { "sonarjs/no-element-overwrite": "error" },
+        duplicationMode: "touched",
+    });
+    const endings = { cr: "\r", ls: "\u2028", ps: "\u2029", crlf: "\r\n", lf: "\n" };
+    const writes = (end: string) => `items[0] = 1;${end}items[0] = 2;${end}`;
+    for (const [name, end] of Object.entries(endings)) write(`${name}.js`, writes(end));
+    commit(".");
+    const args = ["changed", "--base", "HEAD"];
+    for (const [name, end] of Object.entries(endings)) {
+        write(`${name}.js`, `${writes(end)}// note${end}`);
+    }
+    expect(run(args), 0, /5 files linted, 0 findings/);
+    write("cr.js", `// heading\n${writes("\n")}`);
+    write("lf.js", `// heading\u2028${writes("\u2028")}`);
+    write("ls.js", writes("\n"));
+    expect(run(args), 0, /0 findings/);
+    write("cr.js", writes("\r").replace("= 1", "= 3"));
+    write("ps.js", `${writes("\u2029")}items[0] = 3;\u2029`);
+    const result = run(args);
+    expect(result, 1, /2 findings/);
+    assert.match(result.stdout, /cr.js:2:.*S4143/);
+    assert.match(result.stdout, /ps.js:3:.*S4143/);
+});

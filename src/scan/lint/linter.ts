@@ -4,7 +4,7 @@ import sonarjs from "eslint-plugin-sonarjs";
 import unicorn from "eslint-plugin-unicorn";
 import type { ScanConfig } from "../../config.ts";
 import { activeLintRules, patternRules } from "../patterns.ts";
-import { complexity, type Finding } from "./findings.ts";
+import { complexity, type Finding, sourceLines } from "./findings.ts";
 import { arrayCallbackArity } from "./rules/array-callback-arity.ts";
 import { nosonar, nosonarRule } from "./rules/nosonar.ts";
 
@@ -115,6 +115,21 @@ async function enabledRules(linter: ESLint, file: string) {
     );
 }
 
+// Some rules expand the template before ESLint sees it, leaving no messageId.
+const lineReferences = new Set(
+    Object.entries(sonarjs.rules ?? {})
+        .filter(([, rule]) =>
+            Object.values(rule.meta?.messages ?? {}).some((text) => text.includes("line {{line}}")),
+        )
+        .map(([name]) => `sonarjs/${name}`),
+);
+
+function referenceOffset({ ruleId, message }: Linter.LintMessage) {
+    if (!lineReferences.has(ruleId as string)) return;
+    const start = message.lastIndexOf("line ") + 5;
+    if (start >= 5 && /^\d+/.test(message.slice(start))) return start;
+}
+
 export async function lint(linter: ESLint, file: string, source: string): Promise<Finding[]> {
     const enabled = await enabledRules(linter, file);
     const [result] = await activeLintRules.run(enabled, () =>
@@ -127,10 +142,14 @@ export async function lint(linter: ESLint, file: string, source: string): Promis
     const suppressed = new Set(
         result.messages.filter((message) => message.ruleId === nosonarRule).map((m) => m.line),
     );
-    const lines = source.split(/\r\n|[\r\n\u2028\u2029]/);
+    const lines = sourceLines(source);
     return result.messages
         .filter((message) => enabled.has(message.ruleId as string) && !suppressed.has(message.line))
-        .map((message) => ({ ...message, text: lines[message.line - 1]?.trim() ?? "" }));
+        .map((message) => ({
+            ...message,
+            text: lines[message.line - 1]?.trim() ?? "",
+            reference: referenceOffset(message),
+        }));
 }
 
 export async function verifyTyped(linter: ESLint, file: string) {

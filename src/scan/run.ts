@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { readConfig, type ScanConfig } from "../config.ts";
-import { type Finding, newFindings } from "./lint/findings.ts";
+import { type Finding, newFindings, referenceLines } from "./lint/findings.ts";
 import { loadPlugins } from "./lint/plugins.ts";
 import { patterns } from "./patterns.ts";
 import { type Profile, readProfile } from "./profile.ts";
@@ -92,14 +92,20 @@ async function reportFindings(scope: ScanScope, { cwd, patternsOnly, review }: S
     }
 
     for (const file of files) {
-        const head = await check(file, readFileSync(path.join(root, file), "utf8"));
+        const source = readFileSync(path.join(root, file), "utf8");
+        const head = await check(file, source);
         if (head.length === 0) continue;
         let findings = head;
         try {
             const previous = basePath(file);
             const original = previous && inScope(previous, config) ? baseline?.(previous) : null;
-            if (original != null) {
-                findings = newFindings(head, await check(file, original), config.complexityMode);
+            if (base && previous && original != null) {
+                findings = newFindings(
+                    head,
+                    await check(file, original),
+                    config.complexityMode,
+                    referenceLines(original, source),
+                );
             }
         } catch (error) {
             console.error(
