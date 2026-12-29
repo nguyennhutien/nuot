@@ -23,9 +23,13 @@ interface Clone {
     isNew?: boolean;
 }
 
+function blockPath(root: string, block: CloneBlock) {
+    return path.relative(root, path.resolve(root, block.name)).split(path.sep).join("/");
+}
+
 function touchesChange(clone: Clone, ranges: Map<string, LineRange[]>, root: string) {
     return [clone.firstFile, clone.secondFile].some((block) => {
-        const file = path.relative(root, path.resolve(root, block.name)).split(path.sep).join("/");
+        const file = blockPath(root, block);
         return ranges.get(file)?.some(([start, end]) => start <= block.end && end >= block.start);
     });
 }
@@ -78,17 +82,17 @@ export function duplication(
         if (!base) return duplicates;
         if (compare) return duplicates.filter((clone) => clone.isNew);
         if (duplicates.length === 0) return [];
-        const ranges = new Map(
-            files.map((file) => [
-                file,
-                changedRanges(
-                    root,
-                    base,
-                    file,
-                    readFileSync(path.join(root, file), "utf8").split("\n").length,
-                ),
-            ]),
-        );
+        const cloned = new Set<string>();
+        for (const clone of duplicates) {
+            cloned.add(blockPath(root, clone.firstFile));
+            cloned.add(blockPath(root, clone.secondFile));
+        }
+        const ranges = new Map<string, LineRange[]>();
+        for (const file of files) {
+            if (!cloned.has(file)) continue;
+            const lines = readFileSync(path.join(root, file), "utf8").split("\n").length;
+            ranges.set(file, changedRanges(root, base, file, lines));
+        }
         return duplicates.filter((clone) => touchesChange(clone, ranges, root));
     } finally {
         rmSync(scratch, { recursive: true, force: true });

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, type SpawnSyncReturns, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, URL } from "node:url";
 import { patternCases, patternIds } from "../scripts/pattern-cases.ts";
@@ -110,7 +111,7 @@ test("changed ratchets complexity across a committed rename from a nested worksp
 });
 
 test("changed reports a new clone across source roots and ignores it once in the base", (t) => {
-    const { write, commit, run } = fixture(t, { minLines: 6, minTokens: 30 });
+    const { root, write, commit, run } = fixture(t, { minLines: 6, minTokens: 30 });
     const block =
         "export function duplicate(input: number) {\n" +
         Array.from({ length: 15 }, (_, index) => `  input += Math.max(input, ${index});\n`).join(
@@ -128,7 +129,30 @@ test("changed reports a new clone across source roots and ignores it once in the
     write("nuot.json", JSON.stringify({ minLines: 6, minTokens: 30, duplicationMode: "touched" }));
     expect(run(["changed", "--base", "HEAD"]), 0, /1 files linted, 0 findings, 0 clones/);
     write("packages/example.ts", block.replace("  return input;", "  return input + 1;"));
+    write("web/unrelated.ts", "export const value = 1;\n");
+    const trace = path.join(root, ".git", "events.json");
+    const touched = spawnSync(process.execPath, [cli, "changed", "--base", "HEAD"], {
+        cwd: path.join(root, "web"),
+        env: { ...process.env, GIT_TRACE2_EVENT: trace },
+        encoding: "utf8",
+    });
+    expect(touched, 1, /duplicates /);
+    const paths = readFileSync(trace, "utf8")
+        .trim()
+        .split("\n")
+        .flatMap((line) => {
+            const event: { event: string; argv?: string[] } = JSON.parse(line);
+            return event.event === "start" && event.argv?.includes("diff")
+                ? event.argv.filter((arg) => arg.startsWith(":(literal)"))
+                : [];
+        });
+    assert.deepEqual(paths, [":(literal)packages/example.ts"]);
+
+    write("packages/example.ts", block);
+    write("web/example.ts", block.replace("  return input;", "  return input + 1;"));
     expect(run(["changed", "--base", "HEAD"]), 1, /duplicates /);
+    write("web/example.ts", block);
+    expect(run(["changed", "--base", "HEAD"]), 0, /1 files linted, 0 findings, 0 clones/);
 });
 
 test("the typed canary and the project lint both report through the same parser config", (t) => {
