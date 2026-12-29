@@ -85,6 +85,17 @@ test("only touched duplication skips its scratch directory for an empty change",
     expect(scan(), 0, /0 files linted, 0 findings, 0 clones/);
 });
 
+test("an empty change ignores clones already in the default duplication baseline", (t) => {
+    const { write, commit, run } = fixture(t, { minLines: 6, minTokens: 30 });
+    const block = complex(10);
+    write("src/a.ts", block);
+    write("src/b.ts", block);
+    commit("nuot.json", "src/a.ts", "src/b.ts");
+
+    expect(run(["all"]), 1, /2 files linted, 0 findings, 1 clones/);
+    expect(run(["changed", "--base", "HEAD"]), 0, /0 files linted, 0 findings, 0 clones/);
+});
+
 test("changed defers the typed canary only while no files match", (t) => {
     const { write, commit, run } = fixture(t, {
         typed: { project: ["./missing.json"], canaryFile: "src/main.ts" },

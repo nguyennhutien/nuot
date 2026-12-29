@@ -151,6 +151,25 @@ test("a profile Nuot cannot read stops the scan and names the file", (t) => {
     expect(run(["all"]), 2, /tests has no effect without profile/);
 });
 
+test("an empty change keeps the profile label and omits unavailable rules", (t) => {
+    const { write, commit, run } = fixture(t, { profile: "profile.json" });
+    write(
+        "profile.json",
+        profile([{ key: "typescript:S99991", scope: "ALL", rule: "sonarjs/does-not-exist" }]),
+    );
+    write("src/a.ts", same);
+    commit("nuot.json", "profile.json", "src/a.ts");
+
+    const label = /Profile: Sonar way, 2026-12-14\.\n$/;
+    const all = run(["all"]);
+    expect(all, 0, label);
+    assert.match(all.stdout, /^not run, .*typescript:S99991/m);
+
+    const changed = run(["changed", "--base", "HEAD"]);
+    expect(changed, 0, label);
+    assert.doesNotMatch(changed.stdout, /not run/);
+});
+
 test("a profile rule that cannot run is listed with the reason and the scan goes on", (t) => {
     const demo = { rules: { typed: { meta: { docs: { requiresTypeChecking: true } } } } };
     const { write, run } = fixture(t, {
