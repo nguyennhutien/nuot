@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.1.3](https://github.com/nguyennhutien/nuot/compare/v0.1.2...v0.1.3) (2026-12-30)
+
+
+### Features
+
+* run a Sonar profile and print Sonar keys ([#24](https://github.com/nguyennhutien/nuot/issues/24)) ([cba4a22](https://github.com/nguyennhutien/nuot/commit/cba4a221b315e91820f5558efdaff54e5adc2787c233f75777559fad783a94a4))
+
+
+### Bug Fixes
+
+* **scan:** track shifted line references and changes to imported types ([#29](https://github.com/nguyennhutien/nuot/issues/29)) ([8ba7a7a](https://github.com/nguyennhutien/nuot/commit/8ba7a7a3c02347050370b61cc8ffc3098e2614a57c6b76b64c1d8ad38718e7ac))
+
+
+### Performance
+
+* **scan:** skip unnecessary setup and Git calls for changed files ([#28](https://github.com/nguyennhutien/nuot/issues/28)) ([afea0a1](https://github.com/nguyennhutien/nuot/commit/afea0a17b299d02e785f2de0832013ba8038724c066bdab6659c78551d81c52c))
+
 ## [0.1.2](https://github.com/nguyennhutien/nuot/compare/v0.1.1...v0.1.2) (2026-12-24)
 
 
