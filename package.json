@@ -38,6 +38,7 @@
     "check:self": "pnpm run build && node dist/cli.js all"
   },
   "dependencies": {
+    "@jest/diff-sequences": "30.5.0",
     "@typescript-eslint/parser": "8.75.0",
     "eslint": "10.16.0",
     "jscpd": "5.4.3",

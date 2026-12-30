@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { devNull, tmpdir } from "node:os";
 import path from "node:path";
@@ -8,9 +8,10 @@ import { type TestContext, test } from "node:test";
 import { Linter } from "eslint";
 import { clearGitHookEnvironment } from "../../scripts/git-fixtures.ts";
 import { addedLines, measuredFile, patchCoverage, readLcov } from "../../scripts/patch-coverage.ts";
-import { newFindings } from "../../src/scan/lint/findings.ts";
+import { newFindings, referenceLines } from "../../src/scan/lint/findings.ts";
 import { testCaseRules } from "../../src/scan/lint/linter.ts";
 import { arrayCallbackArityFrom } from "../../src/scan/lint/rules/array-callback-arity.ts";
+import { typedChanges } from "../../src/scan/lint/typed-changes.ts";
 import { changedRanges, filesAtHead } from "../../src/scan/repository.ts";
 
 clearGitHookEnvironment();
@@ -225,4 +226,49 @@ test("nuot/array-callback-arity names the Unicorn rule it needs when the plugin 
             }),
         /needs `unicorn\/no-array-callback-reference`/,
     );
+});
+
+test("line references follow preserved targets across insertions and deletions", () => {
+    const translate = referenceLines("a\nb\nc\nd\ne\nf\ng\nh\ni", "a\nb\nx\ny\nc\nz\nf\ng\ni");
+    assert.equal(referenceLines("same", "same")(1), 1);
+    assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8, 9].map(translate), [
+        1,
+        2,
+        5,
+        null,
+        null,
+        7,
+        8,
+        null,
+        9,
+    ]);
+    const old = finding("sonarjs/no-element-overwrite", "set();", "Index 3 set on line 3.");
+    const moved = { ...old, message: "Index 3 set on line 5." };
+    const changed = { ...old, message: "Index 5 set on line 5." };
+    const base = [{ ...old, reference: old.message.lastIndexOf("3") }];
+    assert.deepEqual(newFindings([changed, moved, moved], base, "ratchet", translate), [
+        changed,
+        moved,
+    ]);
+});
+
+test("an unreadable project cannot silently skip typed comparison", (t) => {
+    const { root } = gitFixture(t);
+    mkdirSync(path.join(root, "tsconfig.json"));
+    assert.throws(
+        () =>
+            typedChanges(
+                root,
+                ["tsconfig.json"],
+                ["a.ts"],
+                (file) => file,
+                () => null,
+            ),
+        /Cannot read file/,
+    );
+});
+
+test("a reference follows preserved lines through mixed JavaScript separators", () => {
+    const translate = referenceLines("a\rb\u2028c\u2029d\r\ne", "a\nc\r\nnew\rmore\nd\ne");
+    assert.deepEqual([1, 2, 3, 4, 5].map(translate), [1, null, 2, 5, 6]);
 });
