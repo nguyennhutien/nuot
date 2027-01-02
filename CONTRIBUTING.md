@@ -18,7 +18,7 @@ Report sensitive issues using the [security policy](SECURITY.md). Follow the [co
 
 ## Fuzzing the pattern engine
 
-ClusterFuzzLite runs for five minutes on pull requests that change the engine, fuzz setup or seed files. The weekly run has a 30-minute budget. The first byte of each input selects a file extension. The target scans the remaining bytes twice and checks that both results agree, including syntax errors.
+ClusterFuzzLite runs for five minutes on pull requests that change the engine, fuzz setup or seed files. The weekly run has a 30-minute budget. Each push to `main` uploads a build of the target. When a pull request run finds a crash, it replays the input on a build of one of the three newest commits on `main` and passes if that build crashes too. If none of them has a build, the crash counts as new. The weekly run does not compare. The first byte of each input selects a file extension. The target scans the remaining bytes twice and checks that both results agree, including syntax errors.
 
 To run the same seeds locally on Linux, start at the repository root with Python 3 and rustup installed.
 

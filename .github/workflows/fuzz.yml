@@ -1,6 +1,10 @@
 name: ClusterFuzzLite
 
 on:
+    # Pull request runs compare a crash with a build of one of the three newest
+    # commits on main, so every push uploads one, whatever it changes.
+    push:
+        branches: [main]
     pull_request:
         paths:
             - "engine/**"
@@ -17,7 +21,9 @@ permissions:
     actions: read
 
 concurrency:
-    group: fuzz-${{ github.event_name }}-${{ github.ref }}
+    # Each push gets its own group. In a shared one, GitHub cancels a waiting run
+    # when a newer push arrives, and that commit would have no build.
+    group: fuzz-${{ github.event_name }}-${{ github.event_name == 'push' && github.sha || github.ref }}
     cancel-in-progress: true
 
 jobs:
@@ -33,7 +39,9 @@ jobs:
                   sanitizer: address
                   github-token: ${{ secrets.GITHUB_TOKEN }}
                   keep-unaffected-fuzz-targets: true
+                  upload-build: ${{ github.event_name == 'push' }}
             - name: Run the scan target
+              if: github.event_name != 'push'
               uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
               with:
                   language: rust
